@@ -121,13 +121,14 @@ if a.count > 2, a[2] == "designcheck" { exit(try designCheckTest(URL(fileURLWith
 if a.count > 2, a[2] == "twintest" { exit(try twinTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "suggesttest" { exit(try suggestTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "flextest" { exit(try flexTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "thintest" { exit(try thinTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "insizetest" { exit(try insizeTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "wraptest" { exit(try wrapTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "guidetest" { exit(try guideTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "vectortest" { exit(try vectorTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "tokentest" { exit(try tokenTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "figmaclip" { exit(try FigmaClipChecks.run(URL(fileURLWithPath: a[1]), samples: a.count > 3 ? URL(fileURLWithPath: a[3]) : nil) ? 0 : 1) }
-if a.count > 2, a[2] == "clipcompare" { try FigmaClipChecks.compare(URL(fileURLWithPath: a[1])); exit(0) }
+if a.count > 2, a[2] == "clipcompare" { try FigmaClipChecks.compare(URL(fileURLWithPath: a[1]), only: a.count > 3 ? Int(a[3]) : nil); exit(0) }
 if a.count > 2, a[2] == "stylecopy" { exit(try StyleCopyChecks.run(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "guidelinks" { exit(try GuideLinkChecks.run(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "motionvars" { exit(try MotionValueChecks.run(URL(fileURLWithPath: a[1])) ? 0 : 1) }

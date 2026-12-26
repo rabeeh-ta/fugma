@@ -68,6 +68,7 @@ final class Reflow {
   /// Whether a layer that fills needs another size for what is in it now, in a frame that is as large as its contents.
   private func pushes(_ n: Node) -> Bool {
     guard let q = n.parent, let z = n.p.size, (q.p.stack ?? 0) < 3 else { return false }
+    if n.p.type == "TEXT", q.p.stack == 1, q.hugs(0), n.fills(0), let v = measure(n, .infinity)?.width, abs(v - z.width) > Self.slack { return true }
     return [(z.width, z.height), (z.height, z.width)].enumerated().contains { d, s in q.hugs(d) && n.fills(d) && solver.grows(n, d, s.1).map { v in abs(v - s.0) > Self.slack && (v > s.0 || d == (q.p.stack ?? 0) - 1 || q.children.allSatisfy { !$0.flows || $0.fills(d) }) } == true } }
   /// Gives a layer another size. What is in it follows.
   func resize(_ n: Node, to z: CGSize) throws {
@@ -121,7 +122,7 @@ final class Reflow {
   private var renewed = Set<ObjectIdentifier>()
   /// The same for a text in a copy. How it sizes itself is kept with the copy, so only its measure changes here.
   func renew(text n: Node, _ to: Int) { guard var m = model(n) else { return }; m.autoSize = to; texts[ObjectIdentifier(n)] = m }
-  private func measure(_ n: Node, _ w: CGFloat?) -> CGSize? { guard var m = model(n) else { return nil }; if let w { m.box.width = w }; return scene.laid(m)?.size }
+  private func measure(_ n: Node, _ w: CGFloat?) -> CGSize? { guard var m = model(n) else { return nil }; if w == .infinity { m.autoSize = 1 } else if let w { m.box.width = w }; return scene.laid(m)?.size }
 }
 
 extension Scene {

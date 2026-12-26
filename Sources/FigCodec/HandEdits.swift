@@ -7,7 +7,7 @@ extension Scene {
   /// Gives a frame another box, measured on the page. Whatever is in it keeps its size and its place on the page, whatever it holds on to.
   public func resizeAlone(_ n: Node, to f: CGRect) throws -> Step {
     if let o = obstacle(n) { throw o }; let q = f.applying((n.parent?.toPage ?? .identity).inverted()), t = n.p.transform ?? .identity, free = !seated(n), d = free ? CGPoint(x: q.minX - t.tx, y: q.minY - t.ty) : .zero
-    let z = CGSize(width: max(q.width, 0.01), height: max(q.height, 0.01)), up = [n.parent].compactMap { $0 }
+    let z = CGSize(width: max(q.width, 0), height: max(q.height, 0)), up = [n.parent].compactMap { $0 }
     return try step { s in
       watch(up + [n], s); note(n, s); try pin(n, z, s); try setSize(n, z, s)
       if abs(d.x) > 0.001 || abs(d.y) > 0.001 {
@@ -24,7 +24,7 @@ extension Scene {
   private func fit(_ n: Node) throws -> Step {
     if let o = obstacle(n) { throw o }; let all = n.children.filter { $0.p.size != nil }, seen = all.filter { $0.p.visible != false }
     let b = (seen.isEmpty ? all : seen).reduce(CGRect.null) { $0.union(CGRect(origin: .zero, size: $1.p.size!).applying($1.p.transform ?? .identity)) }; guard !b.isNull else { throw Refusal(message: "Select a frame with layers in it") }
-    let z = CGSize(width: max(b.width, 0.01), height: max(b.height, 0.01)), up = [n.parent].compactMap { $0 }, back = CGAffineTransform(translationX: -b.minX, y: -b.minY)
+    let z = CGSize(width: max(b.width, 0), height: max(b.height, 0)), up = [n.parent].compactMap { $0 }, back = CGAffineTransform(translationX: -b.minX, y: -b.minY)
     return try step { s in
       watch(up + [n], s); note(n, s); try pin(n, z, s); try setSize(n, z, s)
       if abs(b.minX) > 0.001 || abs(b.minY) > 0.001 {

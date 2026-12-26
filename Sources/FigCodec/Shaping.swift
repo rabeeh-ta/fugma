@@ -78,6 +78,9 @@ extension Scene {
     case .picture(let list, let i, let what): try picture(n, list, i, what) }
   }
 
+  /// The smallest width and height a layer takes. The format has layers that are exactly 0 wide or high, as lines are.
+  /// Groups, combined shapes, and frames and instances whose layers scale with them stay a hair above it, or what is in them couldn't grow back.
+  public static func thinnest(_ n: Node) -> CGFloat { n.isBundle || n.hasChildren && (n.p.stack ?? 0) == 0 && n.children.contains { $0.hold(0) == 4 || $0.hold(1) == 4 } ? 0.01 : 0 }
   /// The size a layer takes when `z` is asked for: within its limits, and in proportion when it keeps its proportions.
   public func allowed(_ n: Node, _ z: CGSize) -> CGSize {
     let was = n.p.size ?? z, own = n.p.flow?.least ?? .zero, least = CGSize(width: max(own.width, Solver.floor(n, 0)), height: max(own.height, Solver.floor(n, 1))), most = n.p.flow?.most ?? .zero

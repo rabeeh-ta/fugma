@@ -102,5 +102,14 @@ public enum Fonts {
     if set != before { more[kCTFontVariationAttribute] = set }
     return more.isEmpty ? f : CTFontCreateCopyWithAttributes(f, size ?? s.size, nil, CTFontDescriptorCreateWithAttributes(more as CFDictionary))
   }
+  private static var tracked: [String: Bool] = [:]
+  /// How wide letters are, in points. macOS sets some fonts of its own closer or wider at each size (SF Pro at 17 points by 0.026 of the size).
+  /// The format doesn't: there a letter is as wide as the font file says, and any spacing is the designer's.
+  public static func widths(_ f: CTFont, _ g: [CGGlyph]) -> [CGSize] {
+    var out = [CGSize](repeating: .zero, count: g.count); guard !g.isEmpty else { return out }; CTFontGetAdvancesForGlyphs(f, .horizontal, g, &out, g.count)
+    let name = CTFontCopyPostScriptName(f) as String; lock.lock(); let known = tracked[name]; lock.unlock()
+    let has = known ?? (CTFontCopyTable(f, 0x7472616B, []) != nil && !CTFontGetSymbolicTraits(f).contains(.traitColorGlyphs)); if known == nil { lock.lock(); tracked[name] = has; lock.unlock() }
+    guard has else { return out }; let c = CTFontCopyGraphicsFont(f, nil), k = CTFontGetSize(f) / CGFloat(max(1, c.unitsPerEm)); var raw = [Int32](repeating: 0, count: g.count)
+    guard c.getGlyphAdvances(glyphs: g, count: g.count, advances: &raw) else { return out }; for i in g.indices { out[i].width = CGFloat(raw[i]) * k }; return out }
   static func url(_ f: CTFont) -> URL? { CTFontCopyAttribute(f, kCTFontURLAttribute) as? URL }
 }

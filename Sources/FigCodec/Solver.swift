@@ -43,6 +43,7 @@ public final class Solver {
   /// Frames that were left alone.
   public private(set) var strangers: [Node] = []
   /// The size of a text layer that has changed or gets another width. nil when its font is missing.
+  /// An endless width asks for the text on one line, as wide as its words.
   public var measure: (Node, CGFloat?) -> CGSize? = { _, _ in nil }
   public static let close: CGFloat = 0.05
   /// Whether a layer's contents may be placed.
@@ -82,7 +83,12 @@ public final class Solver {
   static func box(_ n: Node, _ z: CGSize) -> CGRect {
     var r = CGRect(origin: .zero, size: z)
     if n.p.type == "LINE", n.parent?.p.flow?.borders == true, n.parent?.newLayout != true { let w = n.p.strokeWeight ?? 0; r = CGRect(x: 0, y: -w, width: z.width, height: w) }     // a line has no height of its own
-    return turn(n).map { r.applying($0) } ?? r }
+    r = turn(n).map { r.applying($0) } ?? r; let o = outer(n); return o > 0 ? r.insetBy(dx: -o, dy: -o) : r }
+  /// How far a layer's own lines reach out of it, where the frame around it counts strokes. The newer version of auto layout counts only those inside a box.
+  static func outer(_ n: Node) -> CGFloat {
+    // Real files count them for rectangles, and not for polygons.
+    guard ["ROUNDED_RECTANGLE", "RECTANGLE", "FRAME", "SYMBOL", "INSTANCE"].contains(n.p.type ?? ""), n.p.sided != true, let q = n.parent, q.p.flow?.borders == true, !q.newLayout, let m = q.p.stack, m == 1 || m == 2, n.p.absolute != true, (n.p.strokes ?? []).contains(where: \.visible) else { return 0 }
+    switch n.p.strokeSide ?? 0 { case 0: return (n.p.strokeWeight ?? 0) / 2; case 2: return n.p.strokeWeight ?? 0; default: return 0 } }
   static func quarter(_ n: Node) -> Bool { turn(n).map { abs($0.a) < 1e-6 && abs($0.d) < 1e-6 } ?? false }
 
   // MARK: Solving
@@ -145,7 +151,7 @@ public final class Solver {
         // The sides it is held to: those of the frame, or of the guide's columns or rows it stands in.
         let (p, q) = tracks[d].map { Self.held(lo, lo + len, $0) } ?? (0...a[d], 0...b[d]), old = p.upperBound - p.lowerBound, new = q.upperBound - q.lowerBound; var o = lo - p.lowerBound
         switch c { case 1: o += (new - old) / 2; case 2, 6: o += new - old; case 3: s = max(0, len + new - old); case 4: let q = old > 0 ? new / old : 1; o *= q; s = len * q; default: break }; o += q.lowerBound
-        if !near(s, len), Self.turn(k) == nil || side { want[side ? 1 - d : d] = Self.clamp(s, Self.limits(k, side ? 1 - d : d)) }
+        if !near(s, len), Self.turn(k).map({ abs($0.b) < 1e-6 && abs($0.c) < 1e-6 }) ?? true || side { want[side ? 1 - d : d] = Self.clamp(s, Self.limits(k, side ? 1 - d : d)) }
         at.origin[d] = o }
       let got = solve(k, want[0], want[1]); let box = Self.box(k, got.size)
       return Seat(node: k, size: got.size, at: CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: at.minX - box.minX + got.shift.x - start.x, ty: at.minY - box.minY + got.shift.y - start.y), w: want[0], h: want[1]) }
@@ -192,9 +198,11 @@ public final class Solver {
 
     func arrange(_ cross: CGFloat?) {
       let inner = cross.map { max(0, $0 - both[1 - d]) }
-      func across(_ k: Kid) -> CGFloat? { k.fillCross ? inner.map { Self.clamp($0, Self.reach(k.node, k.side ? d : 1 - d)) } : nil }
+      func across(_ k: Kid) -> CGFloat? { k.fillCross ? inner.map { Self.clamp($0 - 2 * Self.outer(k.node), Self.reach(k.node, k.side ? d : 1 - d)) } : nil }
       for i in kids.indices where !kids[i].fillMain || main == nil { size(&kids[i], main: d, nil, across(kids[i])) }
       if main == nil {
+        // A text that fills a frame as wide as its contents is as wide as its words. If the frame is held by a limit, it takes what is left there.
+        if d == 0 { for i in kids.indices where kids[i].fillMain && !kids[i].side && kids[i].node.p.type == "TEXT" { let k = kids[i]; if let v = measure(k.node, .infinity)?.width { size(&kids[i], main: d, Self.clamp(v, Self.reach(k.node, 0)), across(k)) } } }
         // Filling layers count with what they need too.
         // So does one whose contents have changed: the frame around it grows and shrinks with them. Others keep the size they have.
         if kids.contains(where: { $0.fillMain && (open == d || follows($0.node)) }) { for i in kids.indices where kids[i].fillMain && (open == d || follows(kids[i].node)) { let k = kids[i]; if let v = natural(k.node, k.side ? 1 - d : d, k.side ? k.size[d] : k.size[1 - d]) { size(&kids[i], main: d, v, across(k)) } } }
@@ -204,7 +212,7 @@ public final class Solver {
     }
     /// Gives the layers that fill an equal part of what the others leave. Newer frames add their padding and lines on top of that part.
     func share(_ room: CGFloat, _ across: (Kid) -> CGFloat?) {
-      var open = kids.indices.filter { kids[$0].fillMain }, left = room - (even ? 0 : gap) * CGFloat(kids.count - 1) - kids.reduce(0) { $0 + ($1.fillMain ? 0 : $1.box.size[d]) }
+      var open = kids.indices.filter { kids[$0].fillMain }, left = room - (even ? 0 : gap) * CGFloat(kids.count - 1) - kids.reduce(0) { $0 + ($1.fillMain ? 2 * Self.outer($1.node) : $1.box.size[d]) }
       var got: [Int: CGFloat] = [:], own: [Int: CGFloat] = [:]; for i in open { let k = kids[i]; own[i] = new ? Self.least(k.node, k.side ? 1 - d : d) : 0 }
       while !open.isEmpty {
         let each = max(0, left - open.reduce(0) { $0 + own[$1]! }) / CGFloat(open.count), r = open.map { ($0, Self.clamp(each + own[$0]!, Self.reach(kids[$0].node, kids[$0].side ? 1 - d : d))) }, off = r.reduce(0) { $0 + $1.1 - each - own[$1.0]! }

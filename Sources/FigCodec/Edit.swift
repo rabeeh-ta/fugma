@@ -92,8 +92,8 @@ extension Scene {
       for v in [t.a, t.c, t.tx, t.b, t.d, t.ty] { w.float(v) }
       try put(n, ["transform": w.d]); n.p.transform = t
     case .resize(let s):
-      if n.p.type == "LINE" { w.float(max(s.width, 0.01)); w.float(0); try patch(n.index, ["size": w.d]); n.p.size = CGSize(width: max(s.width, 0.01), height: 0); try redraw(line: n); break }
-      let z = CGSize(width: max(s.width, 0.01), height: max(s.height, 0.01)); w.float(z.width); w.float(z.height)
+      if n.p.type == "LINE" { w.float(max(s.width, 0)); w.float(0); try patch(n.index, ["size": w.d]); n.p.size = CGSize(width: max(s.width, 0), height: 0); try redraw(line: n); break }
+      let thin = Self.thinnest(n), z = CGSize(width: max(s.width, thin), height: max(s.height, thin)); w.float(z.width); w.float(z.height)
       try put(n, ["size": w.d, "fillGeometry": nil as Data?, "strokeGeometry": nil as Data?])
       n.p.size = z; n.p.fillGeo = nil; n.p.strokeGeo = nil
     case .effect(let c): try change(n, c)

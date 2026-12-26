@@ -161,7 +161,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   /// What the buttons in the panel open beside it, by the place it belongs to, and the one to open as soon as the panel has it.
   var asides: [String: Aside] = [:], wantsAside: String?
   let fields = ["Name": Field("", numeric: false, help: "Layer name"), "X": Field("X", help: "Horizontal position"), "Y": Field("Y", help: "Vertical position"),
-    "Width": Field("W", range: 0.01...1e6, help: "Width"), "Height": Field("H", range: 0.01...1e6, help: "Height"),
+    "Width": Field("W", range: 0...1e6, help: "Width"), "Height": Field("H", range: 0...1e6, help: "Height"),
     "Rotation": Field(icon: "tern.angle", suffix: "°", range: -360...360, help: "Rotation"), "Opacity": Field(icon: "tern.opacity", suffix: "%", range: 0...100, help: "Layer opacity"), "Radius": Field(icon: "tern.corner", range: 0...1e5, help: "Corner radius")]
   let note = label("", 11), empty = label("Select a layer to see its properties.", 12)
   var eye: Button!, groups: [NSView] = [], ready = false

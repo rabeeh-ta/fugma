@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import CoreText
 import FigCodec
 
 /// figtool folder fonttest : fonts that a file asks for and this Mac doesn't have, found and replaced.
@@ -9,6 +10,16 @@ func fontTest(_ dir: URL) throws -> Bool {
   let all = ["plain", "gone", "after"].map(file); defer { for x in all { try? fm.removeItem(at: x) } }
   func find(_ g: Engine) -> (lacks: Bool, gaps: [FontGap]) { let f = g.sync { FileSearch(g.scene) }; f.prepare(); let l = g.sync { SwapFinder(g.scene, f) }; return (l.lacks(in: g) { true }, l.gaps(in: g) { true }) }
   let hel = "Helvetica Neue"; check("this Mac has the fonts", Fonts.has(hel, "Medium") && Fonts.has("Arial", "Italic")); let gone = "Axial"; check("and not the other one", Fonts.styles(gone).isEmpty)
+
+  // macOS sets its own fonts closer at some sizes. A letter is as wide as the font says, at every size.
+  do {
+    let system = CTFontCreateUIFontForLanguage(.system, 17, nil)!, same = { (z: CGFloat) in CTFontCreateCopyWithAttributes(system, z, nil, CTFontDescriptorCreateWithAttributes([kCTFontVariationAttribute: [0x6f70737a: 17]] as CFDictionary)) }
+    var u = Array("nox3".utf16), l = [CGGlyph](repeating: 0, count: 4); CTFontGetGlyphsForCharacters(system, &u, &l, 4); func wide(_ f: CTFont) -> [Double] { Fonts.widths(f, l).map { Double($0.width / CTFontGetSize(f)) } }
+    let a = wide(same(10)), b = wide(same(17)); check("a letter is as wide at 10 as at 17", Swift.zip(a, b).allSatisfy { abs($0 - $1) < 0.0002 }, "\(a) \(b)")
+    var theirs = [CGSize](repeating: .zero, count: 4); CTFontGetAdvancesForGlyphs(same(17), .horizontal, l, &theirs, 4); check("macOS sets it closer", theirs[0].width / 17 < b[0] - 0.01, "\(theirs[0].width / 17) \(b[0])")
+    let plain = CTFontCreateWithName("Helvetica" as CFString, 20, nil); var h = [CGGlyph](repeating: 0, count: 4), hw = [CGSize](repeating: .zero, count: 4); CTFontGetGlyphsForCharacters(plain, &u, &h, 4); CTFontGetAdvancesForGlyphs(plain, .horizontal, h, &hw, 4); check("other fonts as before", Fonts.widths(plain, h) == hw)
+    // The numbers are what the format holds for this font, where it is installed.
+    if Fonts.has("SF Pro", "Semibold") { var m = TextModel(); m.base.family = "SF Pro"; m.base.style = "Semibold"; m.base.size = 17; m.autoSize = 1; m.replace(0..<0, with: "9:41", style: 0); if let t = TextLayout(m) { check("a line of SF Pro", abs(t.lines[0].width - 36.457) < 0.002, "\(t.lines[0].width)") } else { check("a line of SF Pro is set", false) } } }
 
   // A file made with Arial, whose name is then changed to one that nobody has
   try Blank.write(to: all[0])

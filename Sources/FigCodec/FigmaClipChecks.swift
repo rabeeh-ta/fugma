@@ -58,6 +58,17 @@ public enum FigmaClipChecks {
     // The panel asks where a component lives. One that came along with a copy is in no page of this file, and the way up to it has to end.
     for i in t.heads.indices where t.kind(i) == "SYMBOL" && !t.isGone(i) { check("a component that came along: in no page", t.mainPlace(i) == .library, "\(t.mainPlace(i))") }
     check("nothing to bring back, the component is there", new.filter { $0.p.type == "INSTANCE" }.allSatisfy { !t.canRestore($0) })
+    // An icon that a property swaps, three instances deep. It is made to fit once, not once for each of them.
+    do { func icon(_ name: String, _ z: CGFloat, _ x: CGFloat) throws -> Node { let f = try box("FRAME", name, CGRect(x: x, y: 1000, width: z, height: z)), d = try box("ROUNDED_RECTANGLE", "Mark", CGRect(x: z / 4, y: z / 4, width: z / 2, height: z / 2), f); _ = try s.change([(d, [.flow(.hold(across: 4, down: 4))])]); return try s.makeComponent([f]).1 }
+      func holder(_ name: String, _ k: Node, _ y: CGFloat) throws -> Node { let f = try box("FRAME", name, CGRect(x: 0, y: y, width: 80, height: 40)), i = try s.placeCopy(of: k.index, in: f, at: CGPoint(x: 20, y: 20)).1; _ = i; return try s.makeComponent([f]).1 }
+      let first = try icon("Tick 20", 20, 0), second = try icon("Cross 16", 16, 60), button = try holder("Button", first, 1100), swap = try s.makeProperty(button.children[0], .component, name: "Icon").1, bar = try holder("Bar", button, 1200); _ = try s.setProperty(bar.children[0], swap, .component(second.index))
+      let sheet = try holder("Sheet", bar, 1300), top = try s.placeCopy(of: sheet.index, in: page, at: CGPoint(x: 400, y: 1300)).1; func mark(_ n: Node) -> Node { var k = n; while let q = k.children.first { k = q }; return k }
+      check("the icon fits its room", mark(top).p.size == CGSize(width: 10, height: 10) && mark(top).p.transform?.tx == 5, tell(top)); let c = try FigmaClip(FigmaClip.html(s.parcel(s.copied([top]), g.archive), bare: true)), l = try t.paste(c.parcel, into: there, above: nil, h.archive) { $0 }.1; check("an icon in three instances", l.first.map { tell($0) } == tell(top), "\n\(tell(top))\(l.first.map { tell($0) } ?? "nothing")") }
+    // A layer placed by hand in a card with auto layout, that holds on to its right side, in an instance that is wider than its component. And that one in another.
+    do { let f = try box("FRAME", "Notice", CGRect(x: 0, y: 1500, width: 160, height: 60)), body = try box("ROUNDED_RECTANGLE", "Body", CGRect(x: 0, y: 0, width: 100, height: 20), f), close = try box("ELLIPSE", "Close", CGRect(x: 140, y: 4, width: 12, height: 12), f); _ = body
+      _ = try s.change([(f, [.flow(.direction(2)), .flow(.pads([10, 10, 10, 10])), .flow(.size(0, .fixed)), .flow(.size(1, .hug))])]); _ = try s.change([(close, [.flow(.absolute(true))])]); _ = try s.change([(close, [.flow(.hold(across: 2, down: 0))])]); _ = try s.change([(close, [.move(CGPoint(x: 140, y: 4))])]); let card = try s.makeComponent([f]).1
+      let outer = try box("FRAME", "Window", CGRect(x: 0, y: 1600, width: 300, height: 120)), inner = try s.placeCopy(of: card.index, in: outer, at: CGPoint(x: 150, y: 50)).1; _ = try s.change([(inner, [.resize(CGSize(width: 260, height: inner.p.size!.height))])]); let window = try s.makeComponent([outer]).1, top = try s.placeCopy(of: window.index, in: page, at: CGPoint(x: 600, y: 1650)).1
+      func at(_ n: Node) -> CGFloat? { n.p.name == "Close" ? n.p.transform?.tx : n.children.lazy.compactMap(at).first }; check("the close button moved with the side", at(top) == 240, tell(top)); let c = try FigmaClip(FigmaClip.html(s.parcel(s.copied([top]), g.archive), bare: true)), l = try t.paste(c.parcel, into: there, above: nil, h.archive) { $0 }.1; check("also when it is worked out anew", l.first.map { tell($0) } == tell(top), "\n\(tell(top))\(l.first.map { tell($0) } ?? "nothing")") }
     // What can't be read
     refused("no layers in it") { _ = try FigmaClip(Data("<meta charset=\"utf-8\">".utf8)) }; refused("not what it says") { _ = try FigmaClip(Data("<!--(figma)QUJDREVGR0hJSktMTU5PUA==(/figma)-->".utf8)) }
     for part in [3, 2] { let cut = html.prefix(html.count * (part - 1) / part) + Data("(/figma)".utf8); refused("cut off after \(part - 1) of \(part)") { _ = try FigmaClip(Data(cut)) } }
@@ -74,11 +85,12 @@ public enum FigmaClipChecks {
     print("figmaclip: \(good) checks passed, \(bad) failed"); return withExtendedLifetime((g, h)) { bad == 0 } }
 
   /// How close what is worked out comes to what Figma worked out itself, on a real design. Only counts are printed.
-  public static func compare(_ url: URL) throws {
+  /// `only`: one design, with the way to every layer that is off.
+  public static func compare(_ url: URL, only: Int? = nil) throws {
     let g = try Engine(url), s = g.scene; defer { g.stop() }; var layers = 0, copies = 0, off = 0, texts = 0, glyphs = 0, worst: CGFloat = 0, failed = 0, slow = 0.0, tops = 0, differing = 0, mains = 0, kinds: [String: Int] = [:], ex: [String: [String]] = [:], blind = 0, whole = (0, 0, 0)
     func show(_ k: String, _ t: String) { if ex[k, default: []].count < 4 { ex[k, default: []].append(t) } }
     for i in s.pages.indices { let page = try s.page(i); defer { withExtendedLifetime(page) {} }
-      for n in page.children where n.p.size != nil && n.p.visible != false { guard tops < 400 else { break }
+      for n in page.children where n.p.size != nil && n.p.visible != false && (only == nil || only == n.index) { guard tops < 400 else { break }
         if s.holdsMain(n.index) { mains += 1; continue }; tops += 1     // a main component is pasted as an instance, so there is nothing to compare
         do { let html = try FigmaClip.html(s.parcel(s.copied([n]), g.archive), bare: true), at = Date(), c = try FigmaClip(html); slow = max(slow, Date().timeIntervalSince(at))
           let u = FileManager.default.temporaryDirectory.appendingPathComponent("clip-\(UUID().uuidString).fig"); try Blank.write(to: u); defer { try? FileManager.default.removeItem(at: u) }; let e = try Engine(u), p = try e.scene.page(0); defer { e.stop() }; e.scene.shown = p
@@ -88,6 +100,7 @@ public enum FigmaClipChecks {
           // Figma doesn't work out what is in a hidden layer, so there is nothing to compare it with.
           func walk(_ a: Node, _ b: Node, _ inside: Bool, _ gone: Bool) { let gone = gone || a.p.visible == false; layers += 1; if a.p.type == "INSTANCE" { copies += 1 }; let x = a.p.size ?? .zero, y = b.p.size ?? .zero, v = a.p.transform ?? .identity, w = b.p.transform ?? .identity
             let size: CGFloat = max(abs(x.width - y.width), abs(x.height - y.height)), moved: CGFloat = a === n ? 0 : max(abs(v.tx - w.tx), abs(v.ty - w.ty)), d = max(size, moved)
+            if d > 1.5, !gone, only != nil { func say(_ q: Node) -> String { let z = q.p.size ?? .zero, t = q.p.transform ?? .identity; return "\(q.p.type ?? "")#\(q.index) \(String(format: "%.2fx%.2f at %.2f,%.2f", z.width, z.height, t.tx, t.ty)) k\(String(format: "%.3f", q.p.factor ?? 1)) stack \(q.p.stack ?? 0) \(q.sizing(0))/\(q.sizing(1))\(q.p.swapped == nil ? "" : " swapped")" }; var way: [String] = [], q: Node? = a, r: Node? = b; while let x = q, let y = r, x.p.type != "CANVAS" { way.append(say(x) + "  |  " + say(y)); q = x.parent; r = y.parent }; print("off by \(d)\n    " + way.joined(separator: "\n    ")) }
             if d > 1.5, !gone, fonts { off += 1; here += 1; worst = max(worst, d); let k: String = (inside ? "in a copy, " : "") + (a.p.type ?? ""); kinds[k, default: 0] += 1
               if here == 1 || inside { func r(_ q: Node) -> String { let z = q.p.size ?? .zero, t = q.p.transform ?? .identity; return "\(Int(z.width.rounded()))x\(Int(z.height.rounded())) at \(Int(t.tx.rounded())),\(Int(t.ty.rounded()))" }; show(k, "#\(a.index) in #\(n.index), Figma \(r(a)), here \(r(b))") } }
             if a.p.type == "TEXT" { texts += 1; if let m = try? s.textModel(a), !m.missingFonts.isEmpty { blind += 1 } else if !gone, a.p.glyphs?.count != b.p.glyphs?.count { glyphs += 1; show("other letters", "#\(a.index) in #\(n.index) \(a.p.glyphs?.count ?? -1) \(b.p.glyphs?.count ?? -1)") } }

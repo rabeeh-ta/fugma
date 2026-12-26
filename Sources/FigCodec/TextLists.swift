@@ -141,8 +141,8 @@ extension TextLayout {
     let l = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [kCTFontAttributeName as NSAttributedString.Key: font])); var out: [Mark] = [], x: CGFloat = 0
     for run in CTLineGetGlyphRuns(l) as! [CTRun] {
       let n = CTRunGetGlyphCount(run), f = (CTRunGetAttributes(run) as! [CFString: Any])[kCTFontAttributeName] as! CTFont
-      var gs = [CGGlyph](repeating: 0, count: n), ad = [CGSize](repeating: .zero, count: n), all = [CGSize](repeating: .zero, count: n); CTRunGetGlyphs(run, CFRange(), &gs); CTRunGetAdvances(run, CFRange(), &ad); CTFontGetAdvancesForGlyphs(f, .horizontal, &gs, &all, n)
-      for k in 0..<n { out.append(Mark(shape: Shape(font: f, glyph: gs[k]), at: CGPoint(x: x, y: 0), size: size, char: char, advance: all[k].width / size, style: style, lead: true)); x += (ad[k].width / size * 1024).rounded(.toNearestOrAwayFromZero) * size / 1024 } }
+      var gs = [CGGlyph](repeating: 0, count: n), ad = [CGSize](repeating: .zero, count: n), all = [CGSize](repeating: .zero, count: n); CTRunGetGlyphs(run, CFRange(), &gs); CTRunGetAdvances(run, CFRange(), &ad); CTFontGetAdvancesForGlyphs(f, .horizontal, &gs, &all, n); let own = Fonts.widths(f, gs)
+      for k in 0..<n { out.append(Mark(shape: Shape(font: f, glyph: gs[k]), at: CGPoint(x: x, y: 0), size: size, char: char, advance: own[k].width / size, style: style, lead: true)); x += ((own[k].width + ad[k].width - all[k].width) / size * 1024).rounded(.toNearestOrAwayFromZero) * size / 1024 } }
     let from = kind == 2 ? inset - 0.75 * size - x / 2 : inset - size / 3 - x
     for k in out.indices { out[k].at.x += from }
     return out

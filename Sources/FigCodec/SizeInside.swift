@@ -31,9 +31,9 @@ extension Scene {
   /// A size by hand. It stays, whatever decided it before.
   func resizeInside(_ n: Node, to z: CGSize, _ s: Step, _ flow: Reflow) throws {
     let was = n.p.size ?? .zero, moved = [abs(z.width - was.width) > 0.005, abs(z.height - was.height) > 0.005]; guard moved[0] || moved[1] else { return }
-    guard z.width.isFinite, z.height.isFinite, z.width >= 0.01, z.height >= 0.01 else { throw Refusal(message: "That size isn't possible") }
+    guard z.width.isFinite, z.height.isFinite, z.width >= 0, z.height >= 0 else { throw Refusal(message: "That size isn't possible") }
     note(n, s); flow.words = true; for d in 0...1 where moved[d] && n.sizing(d) != .fixed { try sizeInside(n, d, .fixed, s, flow) }
-    let to = CGSize(width: Solver.clamp(z.width, Solver.limits(n, 0)), height: Solver.clamp(z.height, Solver.limits(n, 1))); try put(n, ["size": encoded(to.width, to.height)]); try flow.resize(n, to: to) }
+    let thin = Self.thinnest(n), to = CGSize(width: max(Solver.clamp(z.width, Solver.limits(n, 0)), thin), height: max(Solver.clamp(z.height, Solver.limits(n, 1)), thin)); try put(n, ["size": encoded(to.width, to.height)]); try flow.resize(n, to: to) }
 }
 extension Scene {
   /// Lays out a text in a copy for the box it has now, and shows it.

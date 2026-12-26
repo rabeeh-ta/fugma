@@ -334,7 +334,7 @@ public final class Modes {
       let k = grown(n); if let z = n.p.size { m.box = CGSize(width: z.width / k, height: z.height / k) }; models[ObjectIdentifier(n)] = m; return m }
     // In a copy that shows its component larger, text is set at the size it has there.
     func grown(_ n: Node) -> CGFloat { var k: CGFloat = 1, u = n.parent; while let q = u { if q.p.type == "INSTANCE" { k *= q.p.factor ?? 1 }; u = q.parent }; return k == 0 ? 1 : k }
-    func measured(_ n: Node, _ w: CGFloat?) -> CGSize? { guard var m = model(n) else { return nil }; let k = grown(n); if let w { m.box.width = w / k }; return TextLayout(m.enlarged(by: k))?.size }
+    func measured(_ n: Node, _ w: CGFloat?) -> CGSize? { guard var m = model(n) else { return nil }; let k = grown(n); if w == .infinity { m.autoSize = 1 } else if let w { m.box.width = w / k }; return TextLayout(m.enlarged(by: k))?.size }
     func letters(_ n: Node, width: CGFloat? = nil) {
       guard var m = model(n) else { return }; let k = grown(n); if let width { m.box.width = width / k }; m = m.enlarged(by: k)
       guard let l = TextLayout(m), let d = try? scene.derived(m, l, nil) else { return }; var lines: [Decoration] = []

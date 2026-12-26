@@ -104,13 +104,16 @@ extension Scene {
     let ch = try moved(t, m.box, l.size, m, finished(draft(q, l, fontFacts(q, nil)))); try relist(at.host.index) { _, b in try set(&b, at.path, ch) } }
   /// A copy in a copy that shows another component than the one it was made of. Picked by hand, it is as large as that one, unless somebody gave it a size.
   /// Picked through a property it keeps the room of the one it takes the place of, and what is in it fits itself to that. Real files show both.
+  /// Whether what a copy shows still has the size and the place it has in the component. If not, a copy further in has fitted it already.
+  private func untouched(_ t: Node, _ k: CGFloat) -> Bool {
+    t.children.allSatisfy { c in guard let r = try? load(c.index), let a = r.size, let b = c.p.size, let v = r.transform, let w = c.p.transform else { return true }; return [a.width * k - b.width, a.height * k - b.height, v.tx * k - w.tx, v.ty * k - w.ty].allSatisfy { abs($0) < 0.02 } } }
   private func resized(_ t: Node, _ s: Step) throws -> Bool {
     guard t.p.type == "INSTANCE", let now = component(of: t), let was = try load(t.index).symbol.flatMap({ byGUID[$0] }) else { return false }
     // The same component in another size than the layer has in the component around it: a change says so, or a variable.
     if was == now { guard t.insideInstance, (try load(now).stack ?? 0) == 0, let r = try load(t.index).size, let z = t.p.size else { return false }; return try fit(t, from: CGSize(width: r.width * t.enlargement, height: r.height * t.enlargement), to: z, s) }
     guard let a = try load(was).size, let b = try load(now).size, let z = t.p.size else { return false }
     let k = t.enlargement * (t.insideInstance ? t.p.factor ?? 1 : 1)
-    if keepsRoom(t, now), t.nearest?.p.assigns?[linked(t, "OVERRIDDEN_SYMBOL_ID")!] != nil { return try fit(t, from: CGSize(width: b.width * k, height: b.height * k), to: z, s) }
+    if keepsRoom(t, now), t.nearest?.p.assigns?[linked(t, "OVERRIDDEN_SYMBOL_ID")!] != nil { return try untouched(t, k) && fit(t, from: CGSize(width: b.width * k, height: b.height * k), to: z, s) }
     let to = CGSize(width: abs(z.width - a.width * k) < 0.5 ? b.width * k : z.width, height: abs(z.height - a.height * k) < 0.5 ? b.height * k : z.height)
     guard abs(to.width - z.width) + abs(to.height - z.height) > 0.01 else { return false }; let at = try spot(t); try relist(at.host.index) { _, l in try set(&l, at.path, ["size": encoded(to.width, to.height)]) }; t.p.size = to; return true }
   /// What a copy shows, from its component, its own size and its own words. False when nothing had to be worked out.
@@ -128,7 +131,10 @@ extension Scene {
     let stirs = try h.p.assigns?.isEmpty == false || overrides(f).contains { e in try parts("NodeChange", e.data).contains { ["visible", "size", "componentPropAssignments", "overriddenSymbolID", "strokeWeight"].contains($0.name) || $0.name.hasPrefix("stack") } }
     let moved = abs(z.width - was.width) > 0.01 || abs(z.height - was.height) > 0.01; guard hit || stirs || moved else { return false }; h = try layer(i)
     func arrange(_ n: Node, _ w: CGFloat?, _ v: CGFloat?) { let flow = Reflow(self, s); flow.words = true; try? flow.arrange(n, w, v, touched: below(n)) }
-    if h.arranges { arrange(h, z.width, z.height); return true }
+    if h.arranges {
+      // Layers placed by hand hold on to its sides, so they have to see it grow from the size of the component.
+      if moved { try patch(i, ["size": encoded(was.width, was.height)]); h = try layer(i) }; arrange(h, z.width, z.height)
+      if moved, let now = try load(i).size, abs(now.width - z.width) + abs(now.height - z.height) > 0.01 { try patch(i, ["size": encoded(z.width, z.height)]) }; return true }
     if moved { try patch(i, ["size": encoded(was.width, was.height)]); h = try layer(i); do { try resize(h, to: z, s) } catch { try patch(i, ["size": encoded(z.width, z.height)]) }; h = try layer(i) }
     var todo = h.children; while let k = todo.popLast() { if k.arranges { if hit || stirs, let q = k.p.size { arrange(k, k.hugs(0) ? nil : q.width, k.hugs(1) ? nil : q.height) } } else if k.hasChildren { todo += k.children } }
     return true }

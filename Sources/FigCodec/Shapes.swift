@@ -186,7 +186,8 @@ extension Scene {
     for r in was.net.runs() where !r.closed { for p in Set([r.corners.first, r.corners.last].compactMap { $0 }) { if let c = f(p, was) { try restyle(&q, [p], cap: c) } } }
     if q.net.points.map(\.style) != was.net.points.map(\.style) { try reshape(n, .points(Settled(q))) } }
   private func resize(shape n: Node, _ z: CGSize) throws {
-    let was = n.p.size ?? .zero; guard was.width > 0 || was.height > 0 else { return }
+    // A vector that is one point has nothing to stretch. Any other shape knows its points at every size, also when it is nothing now.
+    let was = n.p.size ?? .zero, thin = Self.thinnest(n), z = CGSize(width: max(z.width, thin), height: max(z.height, thin)); if was == .zero { if n.isCombined { return }; if n.p.type == "VECTOR" { guard let u = try shape(n.index)?.unit, u != .zero else { return } } }
     if n.isCombined { let k = CGSize(width: was.width > 0 ? z.width / was.width : 1, height: was.height > 0 ? z.height / was.height : 1); for c in n.children { try scale(c, k) } }
     if let r = recorder ?? making { note(n, r) }
     // The hand-drawn outline is stretched as it is.

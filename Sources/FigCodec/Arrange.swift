@@ -248,7 +248,7 @@ extension Scene {
   }
   /// Rewrites one text layer. Groups around it are fitted again.
   public func changeText(_ n: Node, _ f: (Scene) throws -> Void) throws -> Step {
-    try step { s in watch([n.parent].compactMap { $0 }, s); note(n, s); try f(self); try refit([n.parent].compactMap { $0 }, s) } }
+    try step { s in watch([n.parent].compactMap { $0 }, s); if n.insideInstance { s.flow!.words = true }; note(n, s); try f(self); try refit([n.parent].compactMap { $0 }, s) } }
   /// The same change to every text in the list. `f` says what to do with each; nil leaves one as it is. Lengths are as large as they are drawn.
   public func changeTexts(_ l: [Node], _ f: (TextModel) -> TextChange?) throws -> Step {
     var seen = Set<ObjectIdentifier>(); let up = l.compactMap(\.parent).filter { seen.insert(ObjectIdentifier($0)).inserted }

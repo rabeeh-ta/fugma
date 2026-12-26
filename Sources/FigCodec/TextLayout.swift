@@ -113,7 +113,7 @@ public struct TextLayout {
     guard let keep = visible(m) else { return }
     let l = lines[keep - 1], id = m.ids[max(l.range.lowerBound, l.range.upperBound - 1)], f = faces[id] ?? any
     var c: UniChar = 0x2026, g: CGGlyph = 0; guard CTFontGetGlyphsForCharacters(f.font, &c, &g, 1) else { return }
-    var a = CGSize.zero; CTFontGetAdvancesForGlyphs(f.font, .horizontal, &g, &a, 1)
+    let a = Fonts.widths(f.font, [g])[0]
     let room = m.autoSize == 1 ? content.width : m.box.width
     let first = marks.firstIndex { !$0.lead && ($0.char ?? 0) >= l.range.lowerBound } ?? marks.count
     var cut = marks.firstIndex { ($0.char ?? 0) >= l.range.upperBound && !($0.lead && $0.char == l.range.lowerBound) } ?? marks.count
@@ -171,7 +171,7 @@ public struct TextLayout {
         var gs = [CGGlyph](repeating: 0, count: n), ps = [CGPoint](repeating: .zero, count: n), ks = [CFIndex](repeating: 0, count: n), ad = [CGSize](repeating: .zero, count: n), plain = ad; let all = CFRange()
         CTRunGetGlyphs(run, all, &gs); CTRunGetPositions(run, all, &ps); CTRunGetStringIndices(run, all, &ks); CTRunGetAdvances(run, all, &ad); CTFontGetAdvancesForGlyphs(font, .horizontal, &gs, &plain, n)
         let color = CTFontGetSymbolicTraits(font).contains(.traitColorGlyphs), limits = CTRunGetStringRange(run)
-        let shaped = plain
+        let shaped = plain; if !color { plain = Fonts.widths(font, gs) }
         if color { let f = CTFontCreateCopyWithAttributes(font, 64, nil, nil), k = CTFontGetSize(font) / 64; CTFontGetAdvancesForGlyphs(f, .horizontal, &gs, &plain, n); for i in 0..<n { plain[i].width *= k } }   // macOS widens small emoji, the format does not
         var k = 0
         while k < n {
