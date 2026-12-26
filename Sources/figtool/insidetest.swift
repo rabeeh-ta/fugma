@@ -28,6 +28,7 @@ func insideTest(_ dir: URL) throws -> Bool {
   try s.export(from: g.archive, to: v); let e = try Engine(v); defer { e.stop() }; let a = tell(p), c = tell(try e.scene.page(0)); check("the same after saving and opening", a == c, a + "---\n" + c)
   try insideParts(dir, check)
   try setsAway(dir, check)
+  try ownLook(dir, check)
   print(bad == 0 ? "PASS" : "FAIL", "checks passed:", ok, "failed:", bad); return bad == 0
 }
 
@@ -103,6 +104,17 @@ func insideParts(_ dir: URL, _ tell: (String, Bool, @autoclosure () -> String) -
   // Everything back, everything again, and through a file
   let end = look(g, p); var back: [Step] = []; for k in steps.reversed() { back.append(s.revert(k, g.archive)) }; do { let a = look(g, p), b = try fresh(); check("undone, shown as written", a == b, a + "---\n" + b) }; for k in back.reversed() { _ = s.revert(k, g.archive) }; check("done again", look(g, p) == end, look(g, p) + "---\n" + end)
   try s.export(from: g.archive, to: v); let e = try Engine(v); defer { e.stop() }; let z = look(e, try e.scene.page(0)); check("the same after saving and opening", z == end, z + "---\n" + end)
+}
+
+/// What a copy says about its own stroke and effects has to be there when the file is opened again.
+private func ownLook(_ dir: URL, _ tell: (String, Bool, @autoclosure () -> String) -> Void) throws {
+  let u = dir.appendingPathComponent("look.fig"), v = dir.appendingPathComponent("look-two.fig"); defer { for x in [u, v] { try? FileManager.default.removeItem(at: x) } }
+  try Blank.write(to: u); let g = try Engine(u), s = g.scene, p = try s.page(0); defer { g.stop() }; s.shown = p; var f: Node!; _ = try s.recorded { f = try s.create("FRAME", name: "Card", in: p, frame: CGRect(x: 0, y: 0, width: 100, height: 60)); _ = try s.create("ELLIPSE", name: "Dot", in: f, frame: CGRect(x: 10, y: 10, width: 20, height: 20)) }
+  _ = try s.change([(f, [.paint(.strokes, .add), .strokeWeight(4), .look(.dash([6, 2])), .effect(.add(1)), .shape(.rough(.widths(Rough.shapes[1].stops)))])]); _ = try s.newStyle("Paper", from: f, .fill); let main = try s.makeComponent([f]).1
+  func look(_ n: Node, _ at: Scene) -> String { let q = n.p; return "fill style \({ if case .one = at.styleUses(n)[.fill] { return true }; return false }()) fills \(q.fills?.count ?? 0) strokes \(q.strokes?.count ?? 0) weight \(q.strokeWeight ?? 1) dash \(q.dash ?? []) cap \(q.strokeCap ?? 0) join \(q.strokeJoin ?? 0) miter \(String(format: "%.2f", q.miter ?? 4)) effects \(q.effects?.count ?? 0) brush \(q.rough?.counts == true) \((q.rough?.stops ?? []).map { String(format: "%.2f", $0.up) }) side \(q.strokeSide ?? 1)" }
+  let list: [(String, (Node) throws -> Step)] = [("cap", { try s.change([($0, [.shape(.dashCap(1))])]) }), ("join", { try s.change([($0, [.shape(.join(2))])]) }), ("miter", { try s.change([($0, [.shape(.miter(1.2))])]) }), ("solid", { try s.change([($0, [.look(.dash([]))])]) }), ("no effects", { try s.change([($0, [.effect(.clear)])]) }), ("no fill style", { try s.leave([$0], .fill) }), ("no fill", { try s.change([($0, [.paint(.fills, .remove(0))])]) }), ("no stroke", { try s.change([($0, [.paint(.strokes, .remove(0))])]) }), ("even width", { try s.change([($0, [.shape(.rough(.widths(nil)))])]) }), ("another width", { try s.change([($0, [.shape(.rough(.widths(Rough.shapes[2].stops)))])]) }), ("outlined", { try s.outlineStroke([$0]).0 })]
+  for k in [1, 1.5] as [CGFloat] { for (name, f) in list { var n = try s.placeCopy(of: main.index, in: p, at: CGPoint(x: 400, y: 100)).1; if k != 1 { n = try s.scale([n], by: k, about: .zero).1[0] }; let was = look(n, s); let st: Step; do { st = try f(n) } catch { tell("own \(name): \(error)", error is Refusal, ""); _ = try s.delete([n]); continue }; let now = look(n, s); try s.export(from: g.archive, to: v); let e = try Engine(v), q = try e.scene.page(0); defer { e.stop() }
+    let o = q.children.first { $0.p.type == "INSTANCE" }; tell("own \(name), \(k == 1 ? "" : "scaled, ")opened again", o.map { look($0, e.scene) } == now && now != was, "\(o.map { look($0, e.scene) } ?? "gone") not \(now), before \(was)"); if name != "outlined", !s.differences(n).isEmpty { tell("\(name) is listed as a change", s.differences(n).contains { ["Fill", "Stroke", "Effects"].contains($0.what) }, "\(s.differences(n).map(\.what))"); let back = try s.reset(n, s.differences(n).filter { ["Fill", "Stroke", "Effects"].contains($0.what) }); tell("\(name), and back to the component's", look(n, s) == was, "\(look(n, s)) not \(was)"); _ = s.revert(back, g.archive) }; tell("own \(name) differs from the component", !s.differences(n).isEmpty || name == "outlined", ""); _ = s.revert(st, g.archive); tell("\(name), undone", look(n, s) == was, look(n, s)); _ = try s.delete([n]) } }
 }
 
 /// A component, and a set of variants, copied to another file: each comes as a copy of itself, with the component behind it.

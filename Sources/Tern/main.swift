@@ -465,7 +465,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   @objc func zoomToLayer() { if let n = layers.item(atRow: layers.clickedRow) as? Node { canvas.fit(n.pageFrame) } }
 
   // Editing
-  func area(_ n: Node) -> CGRect { engine.map { e in e.sync { e.painter.affected(n.extent.applying(n.toPage)) } } ?? n.pageFrame }
+  func area(_ n: Node) -> CGRect { engine.map { e in e.sync { e.painter.affected(n.reach) } } ?? n.pageFrame }
   /// Draws an edit while a colour is being dragged. Nothing is recorded: `endTrial` puts the layer back, then the final edit is applied once.
   func tryOut(_ n: Node, _ edits: [Edit]) {
     guard let g = engine else { return }

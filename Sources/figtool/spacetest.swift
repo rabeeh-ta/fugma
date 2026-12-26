@@ -1,6 +1,7 @@
 import Foundation
 import CoreGraphics
 import FigCodec
+import ImageIO
 
 /// figtool folder inspacetest : layers turned in space and frames with a perspective. They are told, and whatever happens to the layer, the settings stay with it.
 func inSpaceTest(_ dir: URL) throws -> Bool {
@@ -26,4 +27,20 @@ func inSpaceTest(_ dir: URL) throws -> Bool {
     let e = try Engine(v), p = try e.scene.page(0); defer { e.stop() }; let q = p.children.first { $0.p.type == "INSTANCE" }!, r = p.children.first { $0.p.type == "SYMBOL" }!; check("saved and opened", e.scene.spaceForTests(r) == scene && e.scene.spaceForTests(r.children.first { $0.p.name == "Card" }!) == turn && e.scene.inSpace(q).perspective); _ = s.revert(st, g.archive) }
   do { let (st, l) = try s.detach([try s.placeCopy(of: s.makeComponent([f]).1.index, in: page, at: CGPoint(x: 1200, y: 200)).1]); check("a copy cut loose", s.spaceForTests(l[0]) == scene && s.spaceForTests(l[0].children.first { $0.p.name == "Card" }!) == turn); _ = st }
   print(ok, "passed,", bad, "failed"); return bad == 0
+}
+
+/// figtool file realexport [layers of one kind] [largest page] : layers of a real design as PNG and as PDF. The PDF is drawn again and has to look like the PNG; both have to be as large as the layer looks. SVG and JPG have to come out.
+func realExport(_ u: URL, _ count: Int, _ most: Int) throws {
+  setvbuf(stdout, nil, _IOLBF, 0); var n = 0, none: [String: Int] = [:], far: [(Double, String)] = [], slow = 0.0
+  try RealCheck.each(u, count, most: most) { g, k, tag in
+    guard let z = k.p.size, max(z.width, z.height) < 1500 else { return }; let p = Painter(g.scene, g.archive), t = Date(); n += 1
+    do { let png = try p.export(k, ExportSpec(.png, .times(4))), pdf = try p.export(k, ExportSpec(.pdf)), svg = try p.export(k, ExportSpec(.svg)), jpg = try p.export(k, ExportSpec(.jpg)); slow = max(slow, -t.timeIntervalSinceNow)
+      if svg.data.isEmpty || jpg.data.isEmpty { print("EMPTY", tag) }
+      guard let q = CGPDFDocument(CGDataProvider(data: pdf.data as CFData)!)?.page(at: 1), let was = CGImageSourceCreateWithData(png.data as CFData, nil).flatMap({ CGImageSourceCreateImageAtIndex($0, 0, nil) }) else { print("UNREADABLE", tag); return }
+      let c = CGContext(data: nil, width: was.width, height: was.height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!; let box = q.getBoxRect(.mediaBox); c.scaleBy(x: CGFloat(was.width) / box.width, y: CGFloat(was.height) / box.height); c.drawPDFPage(q)
+      if abs(box.width * 4 - png.size.width) > 4.01 || abs(box.height * 4 - png.size.height) > 4.01 { print("SIZE", tag, "PDF \(box.size) PNG \(png.size)") }
+      if let d = farApart(was, c.makeImage()) { far.append((Double(d.0), tag + " \(Int(box.width))x\(Int(box.height)) #\(k.index)")) } else { print("NO COMPARING", tag) }
+    } catch { none["\(error)", default: 0] += 1 } }
+  for (d, w) in far.sorted(by: { $0.0 > $1.0 }).prefix(20) where d > 0.01 { print(String(format: "%.3f", d), w) }
+  print("\(n) layers exported, slowest \(String(format: "%.2f", slow)) s, further apart than 2 in 100: \(far.filter { $0.0 > 0.02 }.count), not exported: \(none)")
 }

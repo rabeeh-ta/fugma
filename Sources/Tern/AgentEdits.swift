@@ -110,7 +110,7 @@ final class AgentEdits {
     u.groupsByEvent = false; u.beginUndoGrouping(); f(); u.endUndoGrouping(); u.groupsByEvent = true
   }
   /// The place a layer takes up has to be painted again. `apply` adds what glass over it blurs, once for all changes.
-  func mark(_ n: Node?, _ page: Int, _ r: inout CGRect) { if let n, page == editor.pageIndex, n.p.type != "CANVAS" { r = r.union(n.extent.applying(n.toPage)) } }
+  func mark(_ n: Node?, _ page: Int, _ r: inout CGRect) { if let n, page == editor.pageIndex, n.p.type != "CANVAS" { r = r.union(n.reach) } }
 
   // Bringing the window up to date without moving anything the person is using
   private var rows: [Node] = [], structure = false, waiting = false, stale = false

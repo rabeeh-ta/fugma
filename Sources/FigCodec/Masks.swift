@@ -1,6 +1,13 @@
 import Foundation
 import CoreGraphics
 
+extension Node {
+  /// Where the page can look different when this layer changes, in the coordinates of the page. A mask decides what shows of every layer above it, so their places belong to it.
+  public var reach: CGRect {
+    var r = extent.applying(toPage); guard p.mask == true, let q = parent, let i = q.children.firstIndex(where: { $0 === self }) else { return r }
+    let t = q.toPage; for k in q.children[(i + 1)...] where k.p.visible != false { r = r.union(k.extent.applying((k.p.transform ?? .identity).concatenating(t))) }; return r }
+}
+
 /// Masks. A plain opaque shape becomes a clip. Anything else is drawn, turned into grey, and laid over the layers it masks.
 extension Painter {
   /// One run of layers under a mask. `into` is where they are drawn. nil means nothing of them can show.

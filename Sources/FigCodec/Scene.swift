@@ -221,7 +221,8 @@ public struct PropsData {
     if let p = o.seatPart { if seatPart == nil { seatPart = p } else if seatPart !== p { seatPart.own().v.merge(p.v) } }
     if let p = o.shapePart {
       if let v = p.v.fillGeo { let s = shapePart.own(); s.v.fillGeo = v; s.v.geoScale = p.v.geoScale }
-      if let v = p.v.strokeGeo { shapePart.own().v.strokeGeo = v } }
+      // A line has no other outline than this one, so how large it is meant goes with it.
+      if let v = p.v.strokeGeo { let s = shapePart.own(); s.v.strokeGeo = v; if s.v.fillGeo?.isEmpty != false { s.v.geoScale = p.v.geoScale } } }
     if let p = o.copyPart {
       if let v = p.v.factor { factor = v }
       if p.v.sizeStands { sizeStands = true; sizeSaid = p.v.sizeSaid }
@@ -790,7 +791,7 @@ public final class Scene {
       if let a = q.size, let b = p.size, abs(a.width - b.width) + abs(a.height - b.height) > 0.01 { q.fillGeo = nil; q.strokeGeo = nil }   // drawn for another size
       // A copy's record repeats the look of its component as it was when the file was saved. What really differs is among its overrides,
       // so the look comes from the component as it is now. The record only says where the copy is, and has the outlines at its size.
-      if sid == p.symbol, doc.edits[si] == nil { if let g = p.fillGeo { q.fillGeo = g; q.geoScale = p.geoScale }; if let g = p.strokeGeo { q.strokeGeo = g } }
+      if sid == p.symbol, doc.edits[si] == nil { if let g = p.fillGeo { q.fillGeo = g; q.geoScale = p.geoScale }; if let g = p.strokeGeo { q.strokeGeo = g; if q.fillGeo?.isEmpty != false { q.geoScale = p.geoScale } } }
       q.mask = p.mask; q.pinned = p.pinned; q.absolute = p.absolute; if let f = p.flow?.placed() { if p.swapped != nil, p.swapped != p.symbol { f.least = nil; f.most = nil }; q.flow = q.flow.map(f.over) ?? f }; q.factor = p.factor; q.symbol = p.symbol; q.swapped = p.swapped; q.assigns = p.assigns; q.refs = p.refs; q.overrides = p.overrides; q.derived = p.derived; q.overrideKey = p.overrideKey
       if modes.on || played { q.settleVars(p) }; if let w = p.stood { q.stood = w; q.moved = p.moved }
       let own = try load(i), t = tables[i] ?? (Table(self, own.overrides), Table(self, own.derived, worked: true))

@@ -161,6 +161,9 @@ if a.count > 2, a[2] == "outlinetest" { exit(try outlineTest(URL(fileURLWithPath
 if a.count > 2, a[2] == "manyvectorstest" { exit(try manyVectorsTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "regionpainttest" { exit(try regionPaintTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "textpathtest" { exit(try textPathTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+// figtool file realcheck [layers of one kind] [changes, as a pattern] [largest page] : every change of paints, lines, effects and shapes on layers of a real design.
+if a.count > 2, a[2] == "realcheck" { exit(try RealCheck.run(URL(fileURLWithPath: a[1]), each: a.count > 3 ? Int(a[3]) ?? 1 : 1, only: a.count > 4 && a[4] != "-" ? a[4] : nil, most: a.count > 5 ? Int(a[5]) ?? 8000 : 8000) ? 0 : 1) }
+if a.count > 2, a[2] == "realexport" { try realExport(URL(fileURLWithPath: a[1]), a.count > 3 ? Int(a[3]) ?? 1 : 1, a.count > 4 ? Int(a[4]) ?? 8000 : 8000); exit(0) }
 if a.count > 2, a[2] == "spacetest" { exit(try inSpaceTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "regionstest" { exit(try regionsTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "erasetest" { exit(try eraseTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }

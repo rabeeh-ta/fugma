@@ -148,7 +148,8 @@ extension Scene {
   private func reshape(_ n: Node, _ c: ShapeChange) throws {
     let own = n.isShape || n.isWords || Painter.boxes.contains(n.p.type ?? "")
     if n.insideInstance { throw Refusal(message: "Shapes in an instance can't be changed yet") }
-    func set(_ ch: [String: Data?], draw: Bool = true) throws { let was = n.p; try patch(n.index, ch); n.p = try load(n.index); if draw { try centre(n) }; if !n.isShape { return }; n.p.size = was.size; if draw { try redraw(shape: n) } }
+    // With what shared styles and the component give it, not only with what the record says.
+    func set(_ ch: [String: Data?], draw: Bool = true) throws { let was = n.p; try patch(n.index, ch); n.p = try layer(n.index).p; if draw { try centre(n) }; if !n.isShape { return }; n.p.size = was.size; if draw { try redraw(shape: n) } }
     if case .align(let v) = c, v != 0, n.p.centred { throw Refusal.centred }
     switch c { case .align, .join, .miter, .cap, .ends, .dashCap, .dash, .points: if isRough(n) { throw Refusal.rough }; default: break }
     // Boxes keep no outline when something about their border changes.
@@ -280,7 +281,7 @@ extension Scene {
       let stays = n.p.allFills.contains { $0.visible } && n.p.fillGeo?.isEmpty != true && n.p.type != "LINE" || n.hasChildren
       var q = Shape(); q.net = Network(bordered(n)!.normalized(using: .winding)); guard !q.net.areas.isEmpty else { return }; q.net.areas[0].evenOdd = false; let r = Settled(q), f = try fields("NodeChange", doc.bytes(n.index))
       let made = try record("VECTOR", n.p.name ?? "Vector", like: n, ["opacity", "blendMode"] + (stays ? [] : Self.seats), in: p, above: n, pointFields(r, n.p.transform ?? .identity).merging(["fillPaints": f["strokePaints"], "styleIdForFill": f["styleIdForStrokeFill"]]) { $1 }, s); try redraw(shape: made, r.drawing); out.append(made)
-      if stays { note(n, s); try patch(n.index, ["strokePaints": nil, "styleIdForStrokeFill": nil, "strokeGeometry": nil]); let z = n.p; n.p = try load(n.index); n.p.size = z.size } else { try drop([n], s) }
+      if stays { note(n, s); try patch(n.index, ["strokePaints": nil, "styleIdForStrokeFill": nil, "strokeGeometry": nil]); let z = n.p; n.p = try layer(n.index).p; n.p.size = z.size } else { try drop([n], s) }
       try recombine(around: [p], s) } } }
     return (s, out) }
   /// The lowest of several layers hides what lies outside it. They go in a group of their own, so that nothing else is hidden.

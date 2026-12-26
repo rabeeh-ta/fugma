@@ -31,11 +31,12 @@ extension Scene {
   static let looks: Set<String> = ["fillPaints", "strokePaints", "styleIdForFill", "styleIdForStrokeFill", "opacity", "strokeWeight", "borderStrokeWeightsIndependent", "borderTopWeight", "borderRightWeight", "borderBottomWeight", "borderLeftWeight", "cornerRadius", "rectangleCornerRadiiIndependent",
     "rectangleTopLeftCornerRadius", "rectangleTopRightCornerRadius", "rectangleBottomLeftCornerRadius", "rectangleBottomRightCornerRadius", "effects", "styleIdForEffect", "blendMode", "stackPrimarySizing", "stackCounterSizing", "dashPattern", "strokeAlign", "cornerSmoothing",
     "stackSpacing", "stackHorizontalPadding", "stackVerticalPadding", "stackPaddingRight", "stackPaddingBottom", "stackPrimaryAlignItems", "stackCounterAlignItems", "minSize", "maxSize",
-    "stackPositioning", "mask", "maskType", "frameMaskDisabled", "targetAspectRatio", "proportionsConstrained", "strokeCap", "annotations"]
+    "stackPositioning", "mask", "maskType", "frameMaskDisabled", "targetAspectRatio", "proportionsConstrained", "annotations",
+    "strokeCap", "strokeJoin", "miterLimit", "dynamicStrokeSettings", "strokeBrushGuid", "strokeSeed", "scatterStrokeSettings", "stretchStrokeSettings", "variableWidthPoints"]
   /// What a copy's record has from its component, or from what it changes, and never by itself.
   static let repeats: Set<String> = looks.union(kinds.reduce(into: Set<String>()) { $0.formUnion($1.1) }).union(linkLists).union(["fillGeometry", "strokeGeometry", "guidPath", "overrideLevel", "componentPropDefs", "variantPropSpecs", "isStateGroup", "stateGroupPropertyValueOrders"])
-  /// How a copy says that it doesn't have what its component has. Zero stands for the usual choice, and for an empty message.
-  static let undone: Set<String> = ["stackPositioning", "mask", "targetAspectRatio", "proportionsConstrained", "strokeCap"]
+  /// How a copy says that it doesn't have what its component has. Zero stands for the usual choice, for an empty message, and for a list with nothing in it.
+  static let undone: Set<String> = ["stackPositioning", "mask", "targetAspectRatio", "proportionsConstrained", "strokeCap", "strokeJoin", "fillPaints", "strokePaints", "effects", "dashPattern", "variableWidthPoints"]
 
   func key(_ i: Int) throws -> GUID { try load(i).overrideKey ?? guid(of: i) }
   /// The component a copy shows now.
