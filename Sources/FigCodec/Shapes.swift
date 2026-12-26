@@ -221,6 +221,8 @@ extension Scene {
       try redraw(shape: g); try refitGroups([up], s) } }
   private func shapes(_ nodes: [Node], _ least: Int) throws -> [Node] {
     let l = tops(nodes); for n in l { if let o = obstacle(n) { throw o }; if n.parent == nil { throw Refusal.instance }; if ["SECTION", "SYMBOL", "CANVAS"].contains(n.p.type ?? "") || !family(n.index).allSatisfy({ kind($0) != "SYMBOL" }) { throw Refusal(message: "Sections and main components can't be combined") } }
+    // "You can't apply boolean operations to container elements like sections or frames": https://help.figma.com/hc/en-us/articles/31130266267287
+    if least > 1, l.contains(where: { $0.p.type == "FRAME" && !$0.isGroup }) { throw Refusal(message: "Frames can't be combined. Select shapes or groups") }
     guard l.count >= least else { throw Refusal(message: least > 1 ? "Select two or more layers to combine" : "Select a layer first") }; return l }
   static let dress = ["fillPaints", "styleIdForFill", "strokePaints", "styleIdForStrokeFill", "strokeWeight", "strokeAlign", "strokeJoin", "strokeCap", "miterLimit", "dashPattern", "effects", "dynamicStrokeSettings", "strokeBrushGuid", "strokeSeed", "scatterStrokeSettings", "stretchStrokeSettings", "variableWidthPoints", "pathTrim", "styleIdForEffect", "opacity", "blendMode"]
   static let seats = ["horizontalConstraint", "verticalConstraint", "stackPositioning", "stackChildAlignSelf", "stackChildPrimaryGrow", "locked", "lockMode", "exportSettings", "mask", "maskIsOutline", "maskType"]

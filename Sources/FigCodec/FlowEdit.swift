@@ -94,6 +94,7 @@ extension Scene {
       else {
         ch["stackMode"] = try code("StackMode", m == 1 ? "HORIZONTAL" : "VERTICAL")
         if n.p.stack != nil, n.p.stack != 0 { ch.merge(try own([n.hugs(0), n.hugs(1)], m, n)) { $1 } } else { ch.merge(newest(n)) { $1 } }
+        if m == 2, n.p.flow?.wrap == true { ch["stackWrap"] = copy ? try code("StackWrap", "NO_WRAP") : nil as Data? }     // only what goes across wraps
         if n.isGrid { for k in Self.gridFields { ch[k] = .some(nil) }; ch["stackSpacing"] = number(m == 1 ? n.gridGaps.column : n.gridGaps.row) } }
     case .gap(let v): ch["stackSpacing"] = number(v)
     case .crossGap(let v): ch["stackCounterSpacing"] = number(max(0, v))
@@ -188,10 +189,30 @@ extension Scene {
     guard l.count > 1 else { return false }; let x = spaces(l, 0), y = spaces(l, 1)
     if x.count != y.count { return y.count > x.count }; if let a = x.min(), let b = y.min(), abs(a - b) > 0.5 { return b > a }
     func far(_ v: [CGFloat]) -> CGFloat { v.max()! - v.min()! }; return far(l.map(\.midY)) > far(l.map(\.midX)) + 0.5 }
+  /// The rows that layers stand in, from the top and each from the left, when there are several, one of them has more than one layer, and wrapping gives the same rows again. nil otherwise.
+  static func lines(_ l: [CGRect]) -> [[Int]]? {
+    guard l.count > 2, l.count <= 500 else { return nil }; var rows: [(ids: [Int], low: CGFloat)] = []
+    for i in l.indices.sorted(by: { (l[$0].minY, l[$0].minX) < (l[$1].minY, l[$1].minX) }) { if let r = rows.last, l[i].minY < r.low - 1 { rows[rows.count - 1] = (r.ids + [i], max(r.low, l[i].maxY)) } else { rows.append(([i], l[i].maxY)) } }
+    guard rows.count > 1, rows.contains(where: { $0.ids.count > 1 }) else { return nil }; let q = rows.map { $0.ids.sorted { l[$0].minX < l[$1].minX } }
+    guard q.allSatisfy({ r in zip(r, r.dropFirst()).allSatisfy { l[$1].minX >= l[$0].maxX - 1 } }) else { return nil }
+    let wide = l.reduce(CGRect.null) { $0.union($1) }.width, gap = middle(q.flatMap { r in zip(r, r.dropFirst()).map { l[$1].minX - l[$0].maxX } }), long = q.map { r in r.reduce(0) { $0 + l[$1].width } + gap * CGFloat(r.count - 1) }
+    guard long.allSatisfy({ $0 <= wide + 0.5 }), zip(long, q.dropFirst()).allSatisfy({ $0 + gap + l[$1[0]].width > wide + 0.01 }) else { return nil }; return q }
+  private static func middle(_ v: [CGFloat]) -> CGFloat { let q = v.sorted(); return q.isEmpty ? 10 : max(0, q[q.count / 2].rounded()) }
+  /// Across, onto new lines where the rows were. The width stays, or the lines would become one.
+  private func startWrapped(_ n: Node, _ kids: [(Node, CGRect)], _ q: [[Int]], _ s: Step, _ flow: Reflow) throws {
+    let order = q.flatMap { $0 }.map { kids[$0].0 }, l = kids.map(\.1), loose = n.isGroup; if !zip(order, kids).allSatisfy({ $0 === $1.0 }) { try put(order, in: n, at: n.children.count, s) }
+    let r = l.reduce(CGRect.null) { $0.union($1) }, z = n.p.size ?? .zero, line = n.p.flow?.borders == false ? [0, 0, 0, 0] : Solver.inner(n); func tidy(_ v: CGFloat) -> CGFloat { max(0, (v * 100).rounded() / 100) }
+    let tops = q.map { r in r.map { l[$0].minY }.min()! }, lows = q.map { r in r.map { l[$0].maxY }.max()! }, sides = [tidy(r.minX - line[0]), tidy(r.minY - line[1]), tidy(z.width - r.maxX - line[2]), tidy(z.height - r.maxY - line[3])]
+    var ch: [String: Data?] = try own([false, loose || abs(sides[3] - sides[1]) <= 1], 1, n); ch["stackMode"] = try code("StackMode", "HORIZONTAL"); ch.merge(newest(n)) { $1 }
+    ch["stackWrap"] = try code("StackWrap", "WRAP"); ch["stackSpacing"] = number(Self.middle(q.flatMap { r in zip(r, r.dropFirst()).map { l[$1].minX - l[$0].maxX } })); ch["stackCounterSpacing"] = number(Self.middle(zip(lows, tops.dropFirst()).map { $1 - $0 }))
+    ch["stackHorizontalPadding"] = number(sides[0]); ch["stackVerticalPadding"] = number(sides[1]); ch["stackPaddingRight"] = number(sides[2]); ch["stackPaddingBottom"] = number(sides[3]); if loose { ch["resizeToFit"] = .some(nil) }
+    try write(flow: ch, n); flow.insist(n) }
   /// Direction, gap, padding and order come from where the layers are now, so little moves.
   func start(_ n: Node, _ want: Int?, _ s: Step, _ flow: Reflow) throws {
     note(n, s); let loose = n.isGroup, kids = n.children.filter { $0.p.visible != false && $0.p.size != nil }.map { ($0, CGRect(origin: .zero, size: $0.p.size!).applying($0.p.transform ?? .identity)) }, z = n.p.size ?? .zero
     let x = Self.spaces(kids.map(\.1), 0), y = Self.spaces(kids.map(\.1), 1), down = want.map { $0 == 2 } ?? Self.runsDown(kids.map(\.1)), d = down ? 1 : 0
+    // Layers in several rows keep them: "Since our layers were already arranged into multiple rows, Figma automatically set the Direction to Wrap": https://help.figma.com/hc/en-us/articles/31130329934231
+    if want == nil, let q = Self.lines(kids.map(\.1)) { try startWrapped(n, kids, q, s, flow); return }
     let order = kids.sorted { down ? ($0.1.minY, $0.1.minX) < ($1.1.minY, $1.1.minX) : ($0.1.minX, $0.1.minY) < ($1.1.minX, $1.1.minY) }
     if !zip(order, kids).allSatisfy({ $0.0 === $1.0 }) { try put(order.map(\.0), in: n, at: n.children.count, s) }
     let r = kids.reduce(CGRect.null) { $0.union($1.1) }, gaps = (down ? y : x).sorted(), gap = gaps.isEmpty ? 10 : max(0, gaps[gaps.count / 2].rounded())

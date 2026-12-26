@@ -34,7 +34,7 @@ final class FlowPanel {
       if m == 0 || m == nil { let all = targets; editor.act { g in (try g.scene.recorded { for n in all where n.p.stack ?? 0 != to {
         if to > 0, n.p.stack ?? 0 == 0 { _ = try g.scene.autoLayout([n]) }; if n.p.stack ?? 0 != to { _ = try g.scene.change([(n, [.flow(to == 3 ? .grid : .direction(to))])]) } } }, nil) } }
       else if to == 3 { set(.grid) } else if to == 0 { set(.direction(0)) } else { set(.direction(to)) } }
-    let line = Button("", icon: "arrow.turn.down.left", .ghost, help: "Wrap") { [weak self] in self?.set(.wrap(!wrap)) }; line.chosen = wrap
+    let line = Button("", icon: "arrow.turn.down.left", .ghost, help: "Wrap") { [weak self] in self?.set(.wrap(!wrap)) }; line.chosen = wrap; line.isEnabled = m == 1
     return Captioned("Flow", row: Group.row(way, nodes.allSatisfy { $0.p.stack == 1 || $0.p.stack == 2 } ? line : nil)) }
   /// The layers a change goes to.
   private var targets: [Node] { nodes.count > 1 ? nodes : editor.multi.mates(node) }

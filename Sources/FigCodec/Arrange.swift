@@ -323,7 +323,7 @@ extension Scene {
     try copyable(l); if l.contains(where: { holdsMain($0.index) }) { return try duplicateMains(l, by: d) }
     for n in l { if let o = obstacle(n) { throw o } }
     var made: [Node] = []
-    let s = try step { s in
+    let s = try recorded { _ = try step { s in
       watch(l.compactMap(\.parent), s)
       for p in unique(l.compactMap(\.parent)) {
         let mine = l.filter { $0.parent === p }, rest = kids[holder(p)] ?? [], at = rest.lastIndex { i in mine.contains { $0.index == i } }! + 1
@@ -331,9 +331,16 @@ extension Scene {
         made += try clone(mine.map(\.index), into: p, orders(rest, at, mine.count), s) { $0.concatenating(.init(translationX: v.x, y: v.y)) }
       }
       try refit(l.compactMap(\.parent), s)
-    }
+    }; try countOn(made) }
     return (s, made)
   }
+  /// "Because we're duplicating an object with a number in the name, Figma will automatically name the new frames Shape 2, Shape 3, and so on": https://help.figma.com/hc/en-us/articles/31130266267287
+  /// A text is called what it says, and an instance as its component, so those keep their names.
+  func countOn(_ l: [Node]) throws {
+    var next: [String: Int] = [:]
+    for n in l where !["TEXT", "INSTANCE", "SYMBOL"].contains(n.p.type ?? "") {
+      guard let p = n.parent, let name = n.p.name, let cut = name.lastIndex(of: " "), cut > name.startIndex, case let end = name[name.index(after: cut)...], (1...6).contains(end.count), end.allSatisfy({ $0.isASCII && $0.isNumber }) else { continue }
+      let base = String(name[..<cut]), k = next[base] ?? numbered(base, near: p).split(separator: " ").last.flatMap { Int($0) } ?? 1; next[base] = k + 1; try edit(n, .rename("\(base) \(k)")) } }
   /// Copying a main component gives a copy of it. A copy can't go inside a set, so it lands on the page or frame around that.
   func duplicateMains(_ l: [Node], by d: CGPoint) throws -> (Step, [Node]) {
     let c = try copied(l); var into = l[0].parent!, above: Node? = l.last
