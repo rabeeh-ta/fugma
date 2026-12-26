@@ -15,7 +15,7 @@ final class Hands {
   var sifting = 0; private(set) lazy var sieve = makeSieve()
   /// Where the pointer was when a menu opened, on the canvas.
   private(set) var pressed: NSPoint?
-  func press() { pressed = editor.canvas.window.map { editor.canvas.convert($0.mouseLocationOutsideOfEventStream, from: nil) } }
+  func press() { pressed = editor.canvas.window.map { editor.canvas.convert(Driver.hidden ? Driver.last ?? $0.mouseLocationOutsideOfEventStream : $0.mouseLocationOutsideOfEventStream, from: nil) } }
 
   // MARK: Trying something out
 

@@ -20,8 +20,10 @@ final class Driver {
   func flags(_ s: [String]) -> NSEvent.ModifierFlags { var f: NSEvent.ModifierFlags = []; for m in s { switch m { case "cmd": f.insert(.command); case "shift": f.insert(.shift); case "alt": f.insert(.option); case "ctrl": f.insert(.control); default: break } }; return f }
   /// The keys that go with a press in a test. The system knows nothing of them.
   static var held: NSEvent.ModifierFlags?
+  /// Where the scripted pointer is. The app asks for the real one in a few places, which a script can't move.
+  static var last: NSPoint?
   func mouse(_ t: NSEvent.EventType, _ p: NSPoint, _ f: NSEvent.ModifierFlags, _ n: Int = 1) {
-    Self.held = f; defer { Self.held = nil }
+    Self.held = f; defer { Self.held = nil }; Self.last = p
     if let e = NSEvent.mouseEvent(with: t, location: p, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: editor.window.windowNumber, context: nil, eventNumber: 0, clickCount: n, pressure: 1) { send(e) }
   }
   static let codes: [String: (UInt16, String)] = ["return": (36, "\r"), "tab": (48, "\t"), "space": (49, " "), "delete": (51, "\u{7f}"), "esc": (53, "\u{1b}"), "l": (37, "l"), "left": (123, "\u{F702}"), "right": (124, "\u{F703}"), "down": (125, "\u{F701}"), "up": (126, "\u{F700}"),
