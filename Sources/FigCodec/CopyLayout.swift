@@ -35,6 +35,10 @@ extension Scene {
     var out: [Node] = []
     for v in s.props.values where !v.node.insideInstance && (!arranges(v.node, like: v.p) || v.node.p.type != "SYMBOL" && resized(v.p, v.node.p)) { add(v.node) }
     for v in s.lists.values where !v.node.insideInstance { add(v.node) }
-    func add(_ n: Node) { guard let m = n.p.type == "SYMBOL" ? n : n.ancestor("SYMBOL"), !m.insideInstance, m.arranges, !isGone(m.index), !out.contains(where: { $0 === m }), s.props[ObjectIdentifier(m)].map({ !resized($0.p, m.p) }) ?? true else { return }; out.append(m) }
+    func add(_ n: Node) { guard let m = n.p.type == "SYMBOL" ? n : n.ancestor("SYMBOL"), !m.insideInstance, m.arranges || n.inRow(of: m), !isGone(m.index), !out.contains(where: { $0 === m }), s.props[ObjectIdentifier(m)].map({ !resized($0.p, m.p) }) ?? true else { return }; out.append(m) }
     return out }
+}
+extension Node {
+  /// Whether this layer is, or is in, a frame with auto layout inside a component that has none itself. Copies that hide or change something in there fit that frame anew.
+  func inRow(of m: Node) -> Bool { var u: Node? = self; while let q = u, q !== m { if q.arranges { return Solver.agrees(q) }; u = q.parent }; return false }
 }
