@@ -134,13 +134,12 @@ final class FocusView: NSView {
   private var asked = 0
   private func read(_ i: Int, _ v: NSView) {
     guard notes.indices.contains(i), let g = home else { return }; pick([notes[i].way]); guard let n = real(notes[i].way) else { return }; let x = editor.extras
-    let card = g.sync { NoteCard(x, n, g.scene.notes(n.index), g.scene.noteCategories(), g.scene) }; Popup.show(TitledPanel(n.p.name ?? "Annotation", card), from: v.bounds, in: v) }
+    let card = g.sync { NoteCard(x, n, g.scene.notes(n.index), g.scene.noteCategories(), g.scene) }; card.open(n.p.name ?? "Annotation", from: v.bounds, in: v) }
+  var annotating: NSView { bar.pen }
   /// Writes one on the picked layer, or on the design.
   func annotate() {
     guard let g = home, picked.count < 2, let n = real(picked.last ?? []) else { if picked.count > 1 { editor.say(Refusal("Select one layer to annotate")) }; return }; if let r = g.sync({ g.scene.noteRefusal(n) }) { editor.say(Refusal(r)); return }
-    var at: Int?; let f = NoteField("", blank: "Add annotation"), x = editor.extras; f.left = { Popup.current?.close() }
-    f.commit = { s in let t = s.trimmingCharacters(in: .whitespacesAndNewlines); if let i = at { x.change(n, t.isEmpty ? .remove(i) : .set(i, LayerNote(text: s))); if t.isEmpty { at = nil } } else if !t.isEmpty { at = g.sync { g.scene.notes(n.index).count }; x.change(n, .add(LayerNote(text: s))) } }
-    guard Popup.show(NoteSheet("Annotate " + (n.p.name ?? "layer"), f), from: bar.pen.bounds, in: bar.pen) != nil else { return }; f.edit() }
+    editor.extras.card(n, nil, from: bar.pen.bounds, in: bar.pen) }
 
   // MARK: The bar at the top
   private func fillHead() {

@@ -17,6 +17,8 @@ final class NoteField: NSView, NSTextViewDelegate {
   var commit: (String) -> Void = { _ in }
   /// For a field in a small window of its own: what Escape and ⌘Return do. What was typed goes out at once then, and again when it is changed once more.
   var left: (() -> Void)?; private var sent: String?
+  /// Return closes it too, as in the card of an annotation. With Shift it begins a new line.
+  var ends = false
   /// It got another height while someone writes.
   var grew: (() -> Void)?
   override var isFlipped: Bool { true }
@@ -54,26 +56,44 @@ final class NoteField: NSView, NSTextViewDelegate {
   func textView(_ t: NSTextView, doCommandBy s: Selector) -> Bool {
     if s == #selector(NSResponder.cancelOperation(_:)) { leave(); return true }
     if s == #selector(NSResponder.insertTab(_:)) { window?.selectNextKeyView(nil); return true }
-    if s == #selector(NSResponder.insertNewline(_:)), NSApp.currentEvent?.modifierFlags.contains(.command) == true { leave(); return true }
+    if s == #selector(NSResponder.insertNewline(_:)), NSApp.currentEvent?.modifierFlags.contains(.command) == true || ends && NSApp.currentEvent?.modifierFlags.contains(.shift) != true { leave(); return true }
     return false }
   private func leave() { if let left { left() } else if let c = Field.returnFocus, c.window === window { window?.makeFirstResponder(c) } else { window?.makeFirstResponder(nil) } }
 }
 
 /// What is written beside a layer, to read. The values are the ones the layer has now.
 final class NoteCard: NSView {
+  private let extras: Extras, node: Node, can: Bool; private var blocks: [NSStackView] = []
+  /// The one Delete and Return are about, when there are several. Tab goes to the next, a click chooses one.
+  private(set) var at = 0 { didSet { light(); Spoken.say("Annotation \(at + 1) of \(blocks.count)", self) } }
   override var isFlipped: Bool { true }
   init(_ x: Extras, _ n: Node, _ l: [LayerNote], _ kinds: [NoteCategory], _ s: Scene) {
-    super.init(frame: NSRect(x: 0, y: 0, width: 280, height: 10)); var rows: [NSView] = []
-    for (i, v) in l.enumerated() { if i > 0 { let e = NSView(); e.fill(UI.line); e.heightAnchor.constraint(equalToConstant: 1).isActive = true; rows.append(e) }; rows += x.reading(v, kinds, s, n, width: 252) }
-    if !x.editor.handover.inspecting, s.noteRefusal(n) == nil {
-      let b = Button("Edit", .secondary, help: "Change this note in the panel on the right") { Popup.current?.close(); x.write(n) }, r = Button(l.count > 1 ? "Remove All" : "Remove", .ghost, help: "Take this away. You can undo it") { Popup.current?.close(); x.removeAll(n) }
-      let h = NSStackView(views: [b, r, NSView()]); h.spacing = 4; rows.append(h) }
+    extras = x; node = n; can = s.noteRefusal(n) == nil; super.init(frame: NSRect(x: 0, y: 0, width: 280, height: 10)); var rows: [NSView] = []
+    func buttons(_ i: Int) -> NSView { let r = Button("Remove", .ghost, help: "Remove annotation (⌫)") { [weak self] in self?.remove(i) }, e = Button("Edit", .secondary, help: "Edit annotation (↩)") { [weak self] in self?.change(i) }, h = NSStackView(views: [e, r, NSView()]); h.spacing = 4; return h }
+    if l.count == 1 { rows = x.reading(l[0], kinds, s, n, width: 252) + (can ? [buttons(0)] : []) } else {
+      // With several, each one is a part of its own that can be chosen, changed and removed alone.
+      for (i, v) in l.enumerated() { let b = NSStackView(views: x.reading(v, kinds, s, n, width: 236) + (can ? [buttons(i)] : [])); b.orientation = .vertical; b.alignment = .leading; b.spacing = 8; b.edgeInsets = NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 8); b.wantsLayer = true; b.layer?.cornerRadius = 6
+        for r in b.arrangedSubviews { r.widthAnchor.constraint(equalToConstant: 236).isActive = true }; blocks.append(b) }; rows = blocks; light()
+      if can { let h = NSStackView(views: [Button("Remove All", .ghost, help: "Remove all annotations of this layer") { [weak self] in self?.removeAll() }, NSView()]); rows.append(h) } }
     let st = NSStackView(views: rows); st.orientation = .vertical; st.alignment = .leading; st.spacing = 8; st.edgeInsets = NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14); st.translatesAutoresizingMaskIntoConstraints = false
     let w = PanelScroll(), doc = TopView(); doc.addSubview(st); st.widthAnchor.constraint(equalToConstant: 280).isActive = true; for r in rows { r.widthAnchor.constraint(equalToConstant: 252).isActive = true }
     let h = ceil(st.fittingSize.height); doc.frame = NSRect(x: 0, y: 0, width: 280, height: h); st.topAnchor.constraint(equalTo: doc.topAnchor).isActive = true; st.leadingAnchor.constraint(equalTo: doc.leadingAnchor).isActive = true
     frame.size.height = min(h, 420); w.frame = NSRect(x: 1, y: 0, width: 278, height: frame.height - 1); w.documentView = doc; w.drawsBackground = false; w.hasVerticalScroller = h > 420; w.verticalScroller = SlimScroller(); w.scrollerStyle = .overlay; w.automaticallyAdjustsContentInsets = false; w.wantsLayer = true; w.layer?.cornerRadius = 9; w.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]; w.layer?.masksToBounds = true; addSubview(w)
   }
   required init?(coder: NSCoder) { nil }
+  private func light() { for (i, b) in blocks.enumerated() { b.layer?.backgroundColor = i == at ? effectiveAppearance.resolve(UI.tint).cgColor : nil } }
+  override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); light() }
+  override func mouseDown(with e: NSEvent) { if let i = blocks.firstIndex(where: { $0.bounds.contains($0.convert(e.locationInWindow, from: nil)) }) { if i != at { at = i }; window?.makeFirstResponder(self) } else { super.mouseDown(with: e) } }
+  /// The same card opens again to write in, in the same place.
+  private func change(_ i: Int) { let x = extras, n = node; Popup.current?.close(); x.write(n, at: i) }
+  private func remove(_ i: Int) { let x = extras, n = node; Popup.current?.close(); x.remove(note: i, n) }
+  private func removeAll() { let x = extras, n = node; Popup.current?.close(); x.removeAll(n) }
+  func open(_ title: String, from r: NSRect, in v: NSView) { Popup.show(TitledPanel(title, self), from: r, in: v, focus: self) }
+  /// Delete removes the annotation, Return changes it. https://help.figma.com/hc/en-us/articles/35063862380311
+  override var acceptsFirstResponder: Bool { true }
+  override func keyDown(with e: NSEvent) {
+    let to = at + (e.modifierFlags.contains(.shift) ? -1 : 1)
+    if can, [51, 117].contains(e.keyCode) { remove(at) } else if can, e.keyCode == 36 || e.keyCode == 76 { change(at) } else if e.keyCode == 48, blocks.indices.contains(to) { at = to } else { super.keyDown(with: e) } }
 }
 
 extension Extras {
@@ -95,42 +115,39 @@ extension Extras {
     func put(_ v: NSView) { box.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: box.widthAnchor).isActive = true }
     let (refused, l, kinds) = g.sync { () -> (String?, [LayerNote], [NoteCategory]) in let r = g.scene.noteRefusal(n), a = r == nil ? g.scene.notes(n.index) : []; return (r, a, r == nil ? g.scene.noteCategories() : []) }
     if g.sync({ g.scene.gridRefusal(n) }) == nil { put(gridGroup(n, g)) } else if n.p.type == "INSTANCE" || n.insideInstance && n.p.type == "FRAME", case let l = g.sync({ g.scene.grids(n).list }), !l.isEmpty { put(Group("Layout guide", l.map { ValueRow(Self.names[$0.shape.rawValue], Self.words($0)) })) }
-    guard refused == nil else { return }; if draft?.layer != n.index { draft = nil }
+    guard refused == nil else { return }
     let plus = Button("", icon: "plus", .ghost, help: "Add annotation") { [weak self] in self?.write(n, new: true) }
-    var rows: [NSView] = []; for (i, v) in l.enumerated() { rows.append(noteRow(n, i, v, kinds, g)) }; if let d = draft { rows.append(noteRow(n, nil, d.note, kinds, g)) }
-    // Notes begin with the tool beside the comments, or with ⇧T. The section is there once a layer has one.
+    var rows: [NSView] = []; for (i, v) in l.enumerated() { rows.append(noteRow(n, i, v, kinds, g)) }
+    // Annotations begin with the tool in the bar, or with ⇧T. The section is there once a layer has one.
     guard !rows.isEmpty else { return }
     let group = Group("Annotations", rows, accessory: plus); group.spacing = 12; put(group) }
   private func column(_ v: [NSView]) -> NSStackView { let s = NSStackView(views: v); s.orientation = .vertical; s.alignment = .leading; s.spacing = 6; for x in v { x.widthAnchor.constraint(equalTo: s.widthAnchor).isActive = true }; return s }
   private func tools(_ main: NSView, _ l: [NSView]) -> NSStackView { main.setContentHuggingPriority(.init(1), for: .horizontal); let s = NSStackView(views: [main] + l); s.distribution = .fill; s.spacing = 4; return s }
 
   // MARK: Notes
-  /// Puts the keyboard into the note, or into a new one.
-  func write(_ n: Node, new: Bool = false) {
-    if let v = editor.focusBoard.view { v.annotate(); return }
-    guard editor.canvas.selected === n else { return }; if editor.handover.inspecting { editor.handover.toggle() }
-    if new { if let r = editor.engine?.scene.noteRefusal(n) { editor.say(Refusal(r)); return }; if draft == nil { draft = (n.index, LayerNote()) }; editor.fill(n) }
-    Later.now("panel", of: editor); func all(_ v: NSView) -> [NoteField] { (v as? NoteField).map { [$0] } ?? v.subviews.flatMap(all) }
-    let f = all(editor.extra); if let t = new ? f.last : f.first { t.scrollToVisible(t.bounds.insetBy(dx: 0, dy: -60)); t.edit() } }
+  /// Opens the card for an annotation of a layer, or for a new one.
+  func write(_ n: Node, new: Bool = false, at i: Int = 0) {
+    if let v = editor.focusBoard.view { if new { v.annotate() } else { card(n, i, from: v.annotating.bounds, in: v.annotating) }; return }
+    guard let g = editor.engine else { return }; if let r = g.sync({ g.scene.noteRefusal(n) }) { editor.say(Refusal(r)); return }; card(n, new ? nil : i) }
+  /// By a name of its own: `change(n, .remove(i))` would be the layout guide with that number.
+  func remove(note i: Int, _ n: Node) { change(n, NoteChange.remove(i)) }
   func removeAll(_ n: Node) { guard let g = editor.engine else { return }; editor.focusBoard.writes { editor.act { _ in (try g.scene.recorded { for _ in g.scene.notes(n.index) { _ = try g.scene.change(notes: n, .remove(0)) } }, nil) } } }
-  /// `i` is nil for one that is not in the design yet.
-  private func noteRow(_ n: Node, _ i: Int?, _ v: LayerNote, _ kinds: [NoteCategory], _ g: Engine) -> NSView {
-    func save(_ w: LayerNote, file: String? = nil) {
-      if let i { change(n, w.isEmpty ? .remove(i) : .set(i, w), file: w.isEmpty ? nil : file) }
-      else if !w.isEmpty { draft = nil; change(n, .add(w), file: file) } else { draft = (n.index, w); editor.fill(n) } }
-    let kind = Dropdown(help: "Category"); kind.items = ["No category"] + kinds.map(\.name) + ["", "Edit categories…"]; kind.dividers = [kinds.count + 1]; let now = kinds.firstIndex { $0.id != nil && $0.id == v.category }.map { $0 + 1 } ?? 0; kind.index = now; kind.icon = "tag"
-    editor.offer(Self.categories(from: kind, self))
-    kind.pick = { [weak kind] k in if k == kinds.count + 2 { kind?.index = now; if let kind { SideWindow.open(Self.categories(from: kind, self), self.editor) }; return }; var w = v; let c = k == 0 ? nil : kinds[k - 1]; w.category = c?.id
-      // A file without categories gets them with the first note that uses one.
-      if let c, c.id == nil { if w.isEmpty { self.editor.say(Refusal("Write the annotation first, then choose its category")); self.editor.fill(n) } else { save(w, file: c.preset) } } else { save(w) } }
-    let text = NoteField(v.text); text.commit = { s in var w = v; w.text = s; save(w) }
-    let bin = Button("", icon: "minus", .ghost, help: "Remove annotation") { [weak self] in if let i { self?.change(n, .remove(i)) } else { self?.draft = nil; self?.editor.fill(n) } }
+  /// An annotation in the panel. Every change is written down at once.
+  private func noteRow(_ n: Node, _ i: Int, _ v: LayerNote, _ kinds: [NoteCategory], _ g: Engine) -> NSView {
+    func save(_ w: LayerNote, file: String? = nil) { change(n, w.isEmpty ? .remove(i) : .set(i, w), file: w.isEmpty ? nil : file) }
+    let text = NoteField(v.text); text.commit = { s in var w = v; w.text = s; save(w) }; let bin = Button("", icon: "minus", .ghost, help: "Remove annotation") { [weak self] in self?.remove(note: i, n) }; weak var kind: NSView?
+    let l = form(n, v, kinds, kinds.firstIndex { $0.id != nil && $0.id == v.category }, g, text, bin, pick: { c in var w = v; w.category = c?.id; save(w, file: c?.id == nil ? c?.preset : nil) }, pins: { p in var w = v; w.pins = p; save(w) }, edits: { [weak self] in if let self, let kind { SideWindow.open(Self.categories(from: kind, self), editor) } })
+    kind = (l[0] as? NSStackView)?.arrangedSubviews.first; if let kind { editor.offer(Self.categories(from: kind, self)) }; return column(l) }
+  /// What an annotation is written with: its category, its words, the properties pinned to it, and "+ Property" for more. The same in the card and in the panel.
+  func form(_ n: Node, _ v: LayerNote, _ kinds: [NoteCategory], _ now: Int?, _ g: Engine, _ text: NoteField, _ bin: Button, pick: @escaping (NoteCategory?) -> Void, pins: @escaping ([String]) -> Void, edits: @escaping () -> Void) -> [NSView] {
+    let kind = Dropdown(help: "Category"), at = now.map { $0 + 1 } ?? 0; kind.items = ["No category"] + kinds.map(\.name) + ["", "Edit categories…"]; kind.dividers = [kinds.count + 1]; kind.index = at; kind.icon = "tag"
+    kind.pick = { [weak kind] k in if k == kinds.count + 2 { kind?.index = at; edits() } else { pick(k == 0 ? nil : kinds[k - 1]) } }
     let values = g.sync { g.scene.pinned(n, v.pins) }
-    var rows: [NSView] = [tools(kind, [bin]), text] + zip(v.pins, values).enumerated().map { k, p in tools(ValueRow(Scene.pinName(p.0), p.1 ?? "None"), [Button("", icon: "minus", .ghost, size: .compact, help: "Take this value off the note") { var w = v; w.pins.remove(at: k); save(w) }]) }
-    var more: Button!; more = Button("Add a Value", icon: "plus", .ghost, size: .compact, help: "Pin a value of the layer to the note") { [weak self] in
+    let rows: [NSView] = [tools(kind, [bin]), text] + zip(v.pins, values).enumerated().map { k, p in tools(ValueRow(Scene.pinName(p.0), p.1 ?? "None"), [Button("", icon: "minus", .ghost, size: .compact, help: "Remove property") { var l = v.pins; l.remove(at: k); pins(l) }]) }
+    var more: Button!; more = Button("Property", icon: "plus", .ghost, size: .compact, help: "Add a property of the layer") { [weak self] in
       guard let self, self.editor.engine === g else { return }; let left = Scene.pins.filter { !v.pins.contains($0.kind) }, now = g.sync { g.scene.pinned(n, left.map(\.kind)) }     // only what the layer has
-      MenuList.show(zip(left, now).compactMap { p, x in x.map { MenuEntry(p.name, shortcut: String($0.prefix(18))) { var w = v; w.pins.append(p.kind); save(w) } } }, from: more.bounds, in: more) }
-    let line = NSStackView(views: [more, NSView()]); rows.append(line); return column(rows) }
+      MenuList.show(zip(left, now).compactMap { p, x in x.map { MenuEntry(p.name, shortcut: String($0.prefix(18))) { pins(v.pins + [p.kind]) } } }, from: more.bounds, in: more) }
+    return rows + [NSStackView(views: [more, NSView()])] }
 
   // MARK: Layout grids
   static let names = ["Grid", "Columns", "Rows"]

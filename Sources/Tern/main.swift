@@ -297,6 +297,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     land(in: parent) { g in var n: Node!; let name = g.scene.numbered(arrow ? "Arrow" : "Line", near: parent), s = try g.scene.recorded { n = try g.scene.createLine(in: parent, from: a.applying(down), to: b.applying(down), end: arrow ? .arrow : .none); try g.scene.edit(n, .rename(name)) }; return (s, [n]) } }
   func key(_ e: NSEvent) -> Bool {
     if e.keyCode == 48, e.modifierFlags.intersection([.command, .option, .control]) == .option, browser.showing == nil { if e.modifierFlags.contains(.shift) { window.selectPreviousKeyView(nil) } else { window.selectNextKeyView(nil) }; return true }
+    if extras.toolKey(e) { return true }
     if let d = Dropper.current { if d.key(e) { return true } } else if cropping?.key(e) == true { return true }
     if points == nil, canvas.byKey.key(e) { return true }
     if handover.inspecting { return lookKey(e) }

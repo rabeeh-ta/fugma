@@ -104,7 +104,7 @@ extension Editor {
     switch (f, c) {
     case ([], "a"): tool(shape: "FRAME"); return true
     case ([], "i"), (.control, "c"): menuDeeds.pickColour(); return true
-    case (.shift, "t"): if let n = canvas.selected, picked.count == 1 { extras.write(n, new: true) } else { say(Refusal("Select one layer to annotate")) }; return true
+    case (.shift, "t"): extras.pickTool(); return true
     case (.shift, "g"): extras.flipGrids(); return true
     case (.shift, "i"): quickInsert(); return true
     case ([], "q"): if points == nil { multi.toggle() }; return true

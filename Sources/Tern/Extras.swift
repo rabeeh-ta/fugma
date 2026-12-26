@@ -16,8 +16,10 @@ final class Extras: NSObject, NSMenuItemValidation {
   private(set) var view: ExtrasView?, list: NotesPanel?
   /// Told when the notes of the page were read again, or are hidden.
   var reread: () -> Void = {}
-  /// A note being written that is not in the design yet, and which grid is open in the panel.
-  var draft: (layer: Int, note: LayerNote)?, open: Int?
+  /// Which grid is open in the panel.
+  var open: Int?
+  /// The annotation tool while it is on, see NoteTool.
+  weak var tool: NoteTool?
   /// Milliseconds: the last reading, and every drawing since they were last looked at. For tests.
   private(set) var readTime = 0.0; var drawTimes: [Double] = [], worst = (whole: 0.0, busy: 0.0)
   /// Time this thread itself worked, without the time other programs took.

@@ -30,5 +30,7 @@ extension Extras {
   /// One change, one undo step. The notes keep what they were filed under, so undo brings that back as well.
   func edit(_ c: Scene.CategoryChange) {
     if case .remove(let k) = c, k.id != nil, k.id == only { show(only: nil) }
-    editor.focusBoard.writes { editor.act(sizes: false) { g in (try g.scene.change(categories: c), nil) } } }
+    editor.focusBoard.writes { editor.act(sizes: false) { g in (try g.scene.change(categories: c), nil) } }
+    // In Dev Mode there is no panel that would bring the window up to date.
+    if editor.handover.inspecting, SideWindow.current?.aside.key == Self.categoryKey { SideWindow.current?.again() } }
 }

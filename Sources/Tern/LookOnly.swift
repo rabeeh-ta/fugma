@@ -16,7 +16,7 @@ extension Editor {
   /// Before the panel changes what it is for: what is being typed, dragged or drawn is finished while it still can be.
   func putDown(for mode: Int) {
     guard ready, engine != nil else { return }
-    texting?.finish(); if window.firstResponder is NSText { window.makeFirstResponder(canvas) }; nameTyping.end(); if points != nil { leavePoints() }; if cropping != nil { leaveCrop() }; endTrial(); guard mode == 1 else { return }
+    texting?.finish(); if window.firstResponder is NSText { window.makeFirstResponder(canvas) }; nameTyping.end(); if points != nil { leavePoints() }; if cropping != nil { leaveCrop() }; endTrial(); if mode == 2, extras.tool != nil { tool(hand: canvas.hand) }; guard mode == 1 else { return }
     if multi.isOn { multi.end() }; renaming?.close(); PaintWindow.current?.close(); SideWindow.current?.close(); Dropper.current?.stop(nil); extras.view?.drop(); pages.chosen = []; canvas.ties.show([]); tool(hand: canvas.hand) }
   /// The rows, the pages and the selection lose what changes them, and get it back.
   func showLooking() {
@@ -47,7 +47,7 @@ extension Editor {
     switch (f, c) {
     case (.shift, "d"): handover.toggle(); return true
     case (.shift, "e"): handover.choose(2); return true
-    case ([], "i"), (.control, "c"), (.shift, "g"): return menuKey(e)
+    case ([], "i"), (.control, "c"), (.shift, "g"), (.shift, "t"): return menuKey(e)
     case ([], "v"), ([], "h"): return false
     default: return !f.contains(.command) } }
 
@@ -74,7 +74,7 @@ extension Editor {
   /// A list of the panels at the left with only what changes nothing.
   static func lookEntries(_ e: Editor?, _ l: [MenuEntry]) -> [MenuEntry] { e?.onlyLooks == true ? l.filter { ["Go to main component", "Show Unused Only", "Count Uses"].contains($0.title) } : l }
   /// Actions that don't come from a menu, and stay.
-  private static let own: Set<String> = ["own Move Tool", "own Hand Tool", "own Layers Panel", "own Assets Panel", "own Styles Panel", "own Find a Layer…", "own Find a Page…", "own Duplicate file", "own Rename file"]
+  private static let own: Set<String> = ["own Move Tool", "own Hand Tool", "own Annotation Tool", "own Layers Panel", "own Assets Panel", "own Styles Panel", "own Find a Layer…", "own Find a Page…", "own Duplicate file", "own Rename file"]
   func lookCommands(_ l: [Command]) -> [Command] { l.filter { c in guard case .run = c.kind, let id = c.id, id.hasPrefix("own ") else { return true }; return c.place == "Preferences" || Self.own.contains(id) } }
 }
 

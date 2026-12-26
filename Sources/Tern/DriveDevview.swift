@@ -73,6 +73,10 @@ extension Driver {
       func words(_ m: NSMenu) -> String { m.items.map { $0.isSeparatorItem ? "|" : $0.title + ($0.submenu.map { "[" + words($0) + "]" } ?? "") + ($0.isEnabled ? "" : " (off)") }.joined(separator: ", ") }
       log += "   right click: " + ((e.canvas.selected.map(e.canvas.menuFor) ?? e.canvas.emptyMenu()).map(words) ?? "nothing") + "\n"
     case "framesteps": if w.count > 1 { e.handover.steps.press(Int(w[1])!) }; log += "   \(e.handover.steps.report)\n"     // steps : the arrows at the sides. steps 1 : presses the one at the right
+    case "card":          // what the open card for an annotation says, whether the tool is on, and what the selected layer has
+      func desk(_ v: NSView) -> NoteDesk? { v as? NoteDesk ?? v.subviews.lazy.compactMap(desk).first }; func read(_ v: NSView) -> NoteCard? { v as? NoteCard ?? v.subviews.lazy.compactMap(read).first }; let v = Popup.current?.contentView
+      let had = e.canvas.selected.flatMap { n in e.engine.map { g in g.sync { g.scene.notes(n.index).map { "“\($0.text)” \($0.pins)\($0.category == nil ? "" : " filed")" } } } } ?? []
+      log += "   card \(v.flatMap(desk)?.report ?? (v.flatMap(read).map { "to read, at \($0.at)" } ?? "closed")), tool \(e.extras.tool == nil ? "off" : "on"), dock \(e.dock.groups.filter { !$0.isHidden && $0.main.chosen }.map { $0.tools[$0.at].name }), \(e.handover.inspecting ? "Dev Mode" : "Design"), has \(had)\n"
     case "wholemark":     // wholemark a : remembers everything about the design. wholesame a : whether it is the same
       Self.marks[w[1]] = whole()
     case "wholesame": let o = opened(); log += "   \(Self.marks[w[1]] == whole() ? "the same" : "CHANGED"), \(e.handover.inspecting ? "Dev Mode" : "Design"), open: \(o.isEmpty ? "nothing" : o.joined(separator: "+")), said: \(e.root?.subviews.compactMap { ($0 as? Toast)?.accessibilityLabel() }.last ?? "nothing")\n"

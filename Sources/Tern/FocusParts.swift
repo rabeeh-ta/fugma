@@ -121,13 +121,3 @@ final class NoteDot: Control {
   override func keyDown(with e: NSEvent) { if [36, 49, 76].contains(e.keyCode) { run(self) } else { super.keyDown(with: e) } }
   override func accessibilityPerformPress() -> Bool { run(self); return true }
 }
-
-/// A small card to write one annotation in.
-final class NoteSheet: NSView {
-  private let field: NoteField; override var isFlipped: Bool { true }
-  init(_ title: String, _ f: NoteField) {
-    field = f; super.init(frame: NSRect(x: 0, y: 0, width: 240, height: 100)); setAccessibilityElement(false); let t = label(title, 11, UI.ink, .semibold); t.lineBreakMode = .byTruncatingTail; let s = NSStackView(views: [t, f]); s.orientation = .vertical; s.alignment = .leading; s.spacing = 8; s.translatesAutoresizingMaskIntoConstraints = false; addSubview(s)
-    for v in s.arrangedSubviews { v.widthAnchor.constraint(equalToConstant: 208).isActive = true }; NSLayoutConstraint.activate([s.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16), s.topAnchor.constraint(equalTo: topAnchor, constant: 12)]); s.layoutSubtreeIfNeeded(); f.setFrameSize(NSSize(width: 208, height: f.frame.height)); fit(s); f.grew = { [weak self, weak s] in if let self, let s { fit(s) } } }
-  required init?(coder: NSCoder) { nil }
-  private func fit(_ s: NSStackView) { let h = ceil(s.fittingSize.height) + 28; guard h != frame.height else { return }; if let p = window as? Popup { p.resize(NSSize(width: 240, height: h)) } else { setFrameSize(NSSize(width: 240, height: h)) } }
-}

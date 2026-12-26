@@ -1,8 +1,8 @@
 import AppKit
 import FigCodec
 
-/// One entry of the tool bar. Pictures and notes are not tools: they do something at once.
-struct DockTool { let id: String, name: String, icon: String, key: String; var isAction: Bool { ["IMAGE", "NOTE", "ACTIONS"].contains(id) } }
+/// One entry of the tool bar. Pictures are not a tool: they do something at once.
+struct DockTool { let id: String, name: String, icon: String, key: String; var isAction: Bool { ["IMAGE", "ACTIONS"].contains(id) } }
 
 /// Tools that belong together: the one used last, and a small arrow for the rest.
 final class DockGroup: NSStackView {
@@ -68,7 +68,7 @@ final class ToolDock: FloatingCard {
   /// How far from the lower edge a message has to stay to be clear of the bar.
   static func room(in host: NSView) -> CGFloat { host.subviews.contains { $0 is ToolDock && !$0.isHidden || $0 is FocusView } ? gap + tall + 12 : 20 }
 
-  func show(_ id: String) { for g in groups { g.show(id) } }
+  func show(_ id: String) { if id != "NOTE" { editor.extras.dropTool() }; for g in groups { g.show(id) } }
   /// ← and → go from tool to tool, ↑ and ↓ show the others of a group.
   override func keyDown(with e: NSEvent) {
     let l = groups.filter { !$0.isHidden }; guard let v = window?.firstResponder as? NSView, let i = l.firstIndex(where: { v.isDescendant(of: $0) }) else { return super.keyDown(with: e) }
@@ -80,7 +80,7 @@ final class ToolDock: FloatingCard {
     let byKey = (window?.firstResponder as? NSView)?.isDescendant(of: self) == true; defer { if byKey, window?.firstResponder is Button { window?.makeFirstResponder(editor.canvas); editor.canvas.byKey.showCross() } }
     switch id {
     case "MOVE": editor.tool(hand: false); case "HAND": editor.tool(hand: true); case "SCALE": editor.scaler.use(true); case "IMAGE": editor.placeImages(); case "ACTIONS": editor.commandPanel()
-    case "NOTE": if let n = editor.canvas.selected, editor.picked.count == 1 { editor.extras.write(n, new: true) } else { editor.say(Refusal("Select one layer to annotate")) }
+    case "NOTE": editor.extras.pickTool()
     default: editor.tool(shape: id) } }
 
   // Scrolling and pinching go on to the design.

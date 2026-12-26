@@ -89,7 +89,9 @@ final class ExtrasView: NSView {
     guard marks.indices.contains(i), let n = extras.layer(marks[i].mark.layer) else { return }; if canvas.selected !== n || canvas.selection.count > 1 { extras.editor.browser.pickLayer(n) }
     // Selecting may have moved the marker.
     guard let r = marks.first(where: { $0.mark.layer == n.index })?.rect, let g = extras.editor.engine else { return }
-    let card = g.sync { NoteCard(extras, n, g.scene.notes(n.index), g.scene.noteCategories(), g.scene) }; Popup.show(TitledPanel(n.p.name ?? "Annotation", card), from: r, in: self) }
+    let card = g.sync { NoteCard(extras, n, g.scene.notes(n.index), g.scene.noteCategories(), g.scene) }; card.open(n.p.name ?? "Annotation", from: r, in: self) }
+  /// The marker at a place on the canvas.
+  func note(at p: NSPoint) -> Int? { extras.notes ? marks.firstIndex { $0.rect.contains(p) } : nil }
   func mark(_ i: Int) -> Int? { marks.indices.contains(i) ? marks[i].mark.layer : nil }
   var shown: (marks: [NSRect], pictures: Int) { (marks.map(\.rect), bubbles.filter { !$0.isHidden && $0.contents != nil }.count) }
 
