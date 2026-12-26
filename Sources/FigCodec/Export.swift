@@ -283,7 +283,7 @@ final class PDFPen: Pen {
   private func kept(_ f: () -> Void) { c.saveGState(); f(); c.restoreGState() }
   func moved(_ t: CGAffineTransform, _ f: () -> Void) { kept { c.concatenate(t); f() } }
   func together(_ o: CGFloat, _ b: Int, _ f: () -> Void) { kept { if let m = Painter.blends[b] { c.setBlendMode(m) }; c.setAlpha(o); c.beginTransparencyLayer(auxiliaryInfo: nil); c.setBlendMode(.normal); f(); c.endTransparencyLayer() } }
-  func clipped(_ p: CGPath, _ r: CGPathFillRule, _ f: () -> Void) { kept { c.addPath(p); c.clip(using: r); f() } }
+  func clipped(_ p: CGPath, _ r: CGPathFillRule, _ f: () -> Void) { if Painter.isFlat(p) { return }; kept { c.addPath(p); c.clip(using: r); f() } }
   private func color(_ q: [CGFloat], _ o: CGFloat) -> CGColor { let q = profiles.from.turned(q, into: profiles.to); return CGColor(colorSpace: space, components: [q[0], q[1], q[2], q[3] * o])! }
   func fill(_ p: CGPath, _ r: CGPathFillRule, _ q: [CGFloat], _ o: CGFloat) { c.setFillColor(color(q, o)); c.addPath(p); c.fillPath(using: r) }
   func blend(_ p: CGPath, _ r: CGPathFillRule, _ g: Paint, _ t: CGAffineTransform) {

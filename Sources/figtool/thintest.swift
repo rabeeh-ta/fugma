@@ -1,6 +1,7 @@
 import Foundation
 import CoreGraphics
 import FigCodec
+import ImageIO
 
 /// figtool folder thintest : layers that are 0 wide or 0 high. They are drawn, saved and read again, and they can grow back.
 func thinTest(_ dir: URL) throws -> Bool {
@@ -51,6 +52,10 @@ private func spills(_ b: LayoutBench) throws {
   let empty = ink()
   func strays() -> Int { let now = ink(); var n = 0; for y in 0..<160 { for x in 0..<160 where abs(x - 80) > 24 { let i = (y * 160 + x) * 4; for k in 0..<3 where abs(Int(now[i + k]) - Int(empty[i + k])) > 6 { n += 1; break } } }; return n }
   let way = CGMutablePath(); way.move(to: CGPoint(x: 960, y: 40)); way.addLine(to: CGPoint(x: 960, y: 120)); way.closeSubpath(); var shape = Shape(); shape.net = Network(way); let post = try s.create(Settled(shape), in: p), slim = try b.box("Slim", 40, 80, x: 960, y: 40); _ = try s.change([(slim, [.resize(CGSize(width: 0, height: 80))])])
+  // The same when a frame that holds them is exported: the PDF looks like the picture.
+  do { let st = try s.recorded { let f = try s.create("FRAME", name: "Out", in: p, frame: CGRect(x: 1100, y: 0, width: 160, height: 160)); let l = try s.duplicate([post, slim], by: CGPoint(x: 220, y: 0)).1; _ = try s.move(l, into: f, at: 0); _ = try s.change(l.map { ($0, [.paint(.fills, .add), .paint(.fills, .kind(0, 1))]) }) }, f = p.children.first { $0.p.name == "Out" }!, q = Painter(s, g.archive)
+    let png = try q.export(f, ExportSpec(.png)), pdf = try q.export(f, ExportSpec(.pdf)), svg = try q.export(f, ExportSpec(.svg)), c = CGContext(data: nil, width: 160, height: 160, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!; c.drawPDFPage(CGPDFDocument(CGDataProvider(data: pdf.data as CFData)!)!.page(at: 1)!)
+    let was = CGImageSourceCreateWithData(png.data as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }, d = farApart(was, c.makeImage()); b.check("in a PDF", (d?.0 ?? 1) < 0.02, "\(d.map { "\($0)" } ?? "another size")"); b.check("in an SVG", !svg.data.isEmpty); _ = s.revert(st, g.archive) }
   for n in [post, slim] { let type = n.p.type ?? ""
     for (k, w) in ["a plain color", "linear", "radial", "angular", "diamond"].enumerated() { let st = try s.change([(n, [.paint(.fills, .add), .paint(.fills, .kind(0, k))])]), out = strays(); b.check("\(w) in \(type) 0 wide", out == 0, "\(out) pixels around it"); _ = s.revert(st, g.archive) }
     for t in EffectChange.order { let st = try s.change([(n, [.paint(.fills, .add), .effect(.add(t))])]), out = strays(); b.check("\(EffectChange.names[t] ?? "") on \(type) 0 wide", out == 0, "\(out) pixels around it"); _ = s.revert(st, g.archive) } }
