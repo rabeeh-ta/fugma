@@ -68,9 +68,12 @@ extension Scene {
   func patch(_ i: Int, _ changes: [String: Data?]) throws {
     // The step that is being made hears of it too: what isn't noted stays changed after undo.
     if let r = making ?? recorder { note(i, r) }
-    let changes = try changes.keys.contains(where: Self.maps.contains) ? lean(changes, own(i)) : changes, def = doc.schema.index["NodeChange"]!; var d: Data
-    if let e = doc.edits[i] { d = try e.withUnsafeBytes { try spliced(def, $0, changes) } }
-    else { let n = doc.nodes[i]; d = try doc.message.withUnsafeBytes { try spliced(def, UnsafeRawBufferPointer(rebasing: $0[n]), changes) } }
+    let changes = try changes.keys.contains(where: Self.maps.contains) ? lean(changes, own(i)) : changes, def = doc.schema.index["NodeChange"]!; var d: Data, put = changes
+    // A layer without fills, strokes, effects or dashes just doesn't have the field: in real files no record holds an empty list. Only among the changes of an instance does one say that there are none.
+    // A main component says it too: where it says nothing about its paint, its instances show what their own records had last.
+    let main = kind(i) == "SYMBOL"; for (k, v) in changes where v == Data([0]) && Self.lists.contains(k) && !(main && k.hasSuffix("Paints")) { put.updateValue(nil, forKey: k) }
+    if let e = doc.edits[i] { d = try e.withUnsafeBytes { try spliced(def, $0, put) } }
+    else { let n = doc.nodes[i]; d = try doc.message.withUnsafeBytes { try spliced(def, UnsafeRawBufferPointer(rebasing: $0[n]), put) } }
     d = try alsoOwn(i, d, changes)
     let fresh: Props = try d.withUnsafeBytes { var q = Reader($0.bindMemory(to: UInt8.self).baseAddress!, count: $0.count); return try props(&q, d) }
     doc.edits[i] = d; cache[i] = fresh; tables[i] = nil; reshaped[i] = nil

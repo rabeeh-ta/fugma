@@ -64,7 +64,7 @@ public enum ColourCode {
     func n(_ v: CGFloat, _ k: CGFloat) -> Int { Int((v * k).rounded()) }; let clear = alpha < 0.995, a = String(format: "%g", (Double(alpha) * 100).rounded() / 100), q = hsb(c)
     switch f {
     case .hex: return "#" + hex(c) + (clear ? String(format: "%02X", n(alpha, 255)) : "")
-    case .rgb, .css: let l = c.prefix(3).map { "\(n($0, 255))" }.joined(separator: ", "); return clear ? "rgba(\(l), \(a))" : f == .css ? "#" + hex(c) : "rgb(\(l))"
+    case .rgb, .css: let l = c.prefix(3).map { "\(n($0, 255))" }.joined(separator: ", "); return clear || f == .css ? "rgba(\(l), \(a))" : "rgb(\(l))"     // as CSS the opacity is always said
     case .hsl: let l = q.b * (1 - q.s / 2), s = l <= 0 || l >= 1 ? 0 : (q.b - l) / min(l, 1 - l), t = "\(n(q.h, 360)), \(n(s, 100))%, \(n(l, 100))%"; return clear ? "hsla(\(t), \(a))" : "hsl(\(t))"
     case .hsb: let t = "\(n(q.h, 360)), \(n(q.s, 100))%, \(n(q.b, 100))%"; return clear ? "hsba(\(t), \(a))" : "hsb(\(t))" } }
 

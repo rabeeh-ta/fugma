@@ -35,6 +35,8 @@ extension Scene {
     "strokeCap", "strokeJoin", "miterLimit", "dynamicStrokeSettings", "strokeBrushGuid", "strokeSeed", "scatterStrokeSettings", "stretchStrokeSettings", "variableWidthPoints"]
   /// What a copy's record has from its component, or from what it changes, and never by itself.
   static let repeats: Set<String> = looks.union(kinds.reduce(into: Set<String>()) { $0.formUnion($1.1) }).union(linkLists).union(["fillGeometry", "strokeGeometry", "guidPath", "overrideLevel", "componentPropDefs", "variantPropSpecs", "isStateGroup", "stateGroupPropertyValueOrders"])
+  /// Lists that a record leaves out when there is nothing in them.
+  static let lists: Set<String> = ["fillPaints", "strokePaints", "effects", "dashPattern", "variableWidthPoints"]
   /// How a copy says that it doesn't have what its component has. Zero stands for the usual choice, for an empty message, and for a list with nothing in it.
   static let undone: Set<String> = ["stackPositioning", "mask", "targetAspectRatio", "proportionsConstrained", "strokeCap", "strokeJoin", "fillPaints", "strokePaints", "effects", "dashPattern", "variableWidthPoints"]
 

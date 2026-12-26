@@ -26,6 +26,9 @@ func wideTest(_ dir: URL) throws -> Bool {
   // Opacity, and how it may be typed.
   close("color(display-p3 1 1 1 / 0.5)", "FFFFFF", 0.5); close("color(srgb 0 0 0 / 25%)", "000000", 0.25); close("oklch(1 0 0/40%)", "FFFFFF", 0.4); close("oklab(0 0 0 / none)", "000000", 0); close("  OKLCH( 62.8%  0.2577  29.23 / 1.7 ) ; ", "FF0000", 1); close("color(srgb 1 0 0) 30%", "FF0000", 0.3); close("color(srgb 0.12345678901 0.98765432101 0.55555555555 / 0.33333333333)", "1FFC8E", 0.333)
   for s in ["color(1 0 0)", "color(rec2020 1 0 0)", "color(srgb 1 0)", "color(srgb 1 0 0 0)", "color(srgb 1 0 0 /)", "color(srgb 1 0 0 / 1 / 1)", "oklch(1 0)", "oklch(a b c)", "oklab()", "oklch(0.5 0.1 10px)", "color(srgb 1 0 nan)", "color(srgb inf 0 0)", "oklch 1 0 0", "oklch(1 0 0", "lab(50 10 10)", "color()"] { no(s) }
+  // As CSS the opacity is always said, as RGB only when there is one.
+  for (c, k, want) in [([1, 0.4, 0], 1, "rgba(255, 102, 0, 1)"), ([1, 0.4, 0], 0.5, "rgba(255, 102, 0, 0.5)")] as [([CGFloat], CGFloat, String)] { x.check("CSS of an opacity of \(k)", ColourCode.text(c, k, .css) == want, ColourCode.text(c, k, .css)) }
+  x.check("RGB without one", ColourCode.text([1, 0.4, 0], 1, .rgb) == "rgb(255, 102, 0)")
   // What was there before reads as before.
   close("rgb(255 102 0)", "FF6600"); close("hsla(0, 100%, 50%, .5)", "FF0000", 0.5); close("#2a6", "22AA66"); close("tomato", "FF6347")
 

@@ -82,14 +82,24 @@ public enum RealCheck {
       for c in page.children { walk(c) }; for (n, k) in l { try autoreleasepool { try f(g, n, k) } } } } }
   /// `each`: how many layers of one type in one case. `only`: names of changes that should be tried.
   public static func run(_ u: URL, each: Int, only: String?, most: Int) throws -> Bool {
-    setvbuf(stdout, nil, _IOLBF, 0); let g = try Engine(u), s = g.scene, a = g.archive; defer { g.stop() }; var tried = 0, refused: [String: Int] = [:], faults: [String: (n: Int, first: String)] = [:], strange = 0, cases: [String: Int] = [:]
+    setvbuf(stdout, nil, _IOLBF, 0); let g = try Engine(u), s = g.scene, a = g.archive; defer { g.stop() }; var slowest = (ms: 0.0, layers: 0, name: ""), tried = 0, refused: [String: Int] = [:], faults: [String: (n: Int, first: String)] = [:], strange = 0, cases: [String: Int] = [:]
     func fault(_ w: String, _ how: String) { if faults[w] == nil { faults[w] = (0, how); print("FAULT", w, "|", how) }; faults[w]!.n += 1 }
     let sizes = s.pages.indices.map { ($0, s.everything(in: s.pages[$0]).count) }.filter { $0.1 > 0 && $0.1 < most }.sorted { $0.1 > $1.1 }
     for (at, _) in sizes { try autoreleasepool { let page = try s.page(at); s.shown = page; defer { s.shown = nil }; var picked: [(Node, [String])] = [], seen = 0
       func walk(_ n: Node) { seen += 1; if seen > 30_000 { return }; if n.p.size != nil, n.parent != nil, n !== page { let k = kinds(s, n), t = n.p.type ?? "-"; if k.contains(where: { cases["\($0) \(t)", default: 0] < each }) { for q in k { cases["\(q) \(t)", default: 0] += 1 }; picked.append((n, k)) } }; for c in n.children { walk(c) } }
       for c in page.children { walk(c) }
       let list = ops(s).filter { o in only.map { o.name.range(of: $0, options: .regularExpression) != nil } ?? true }
-      for (n, k) in picked { autoreleasepool {
+      let mark = ProcessInfo.processInfo.environment["REAL_FRESH"], deep = mark != nil; var wrong = Set<Int>()
+      // The other layers that are looked at, as they are now. Nothing that is done to one of them and taken back may leave a trace in another.
+      var others: [(host: Node, name: String, was: [[(String, String)]])] = []; for (n, k) in picked { var h = n; while h.insideInstance, let q = h.parent { h = q }; if !others.contains(where: { $0.host === h }) { let l = all(s, h); if l.count < (deep ? 300_000 : 400) { others.append((h, "\(h.p.type ?? "-") (\(k.joined(separator: ", ")))", l)) } } }
+      if let mark { let there = picked.filter { "\($0.0.p.type ?? "-") (\($0.1.joined(separator: ", ")))".contains(mark) }.map { n, _ -> Node in var h = n; while h.insideInstance, let q = h.parent { h = q }; return h }; others.removeAll { o in !there.contains { $0 === o.host } }; if others.isEmpty { return }; print("  page \(at), watching", others.map { "\($0.name) of \($0.was.count) layers" }) }
+      if deep { for (j, o2) in others.enumerated() { if let h = try? s.layer(o2.host.index), case let d = differ(o2.was, all(s, h)), !d.isEmpty { wrong.insert(j); print("  other from the start:", o2.name, d.joined(separator: "; ").prefix(200)) } } }
+      // Undoing can put other objects in the place of layers in a copy. So each is looked up again by where it stood; the old one would be cut off from what is around it.
+      func way(_ n: Node) -> [Int] { var out: [Int] = [], k = n; while let q = k.parent { out.insert(q.children.firstIndex { $0 === k } ?? -1, at: 0); k = q }; return out }
+      func find(_ l: [Int]) -> Node? { var k = page; for i in l { guard k.children.indices.contains(i) else { return nil }; k = k.children[i] }; return k }
+      let ways = picked.map { way($0.0) }
+      for (at2, (old2, k)) in picked.enumerated() { autoreleasepool {
+        guard let n = old2.top === page ? old2 : find(ways[at2]), n.index == old2.index else { strange += 1; return }
         var host = n; while host.insideInstance, let q = host.parent { host = q }; let scope = host, tag = "\(n.p.type ?? "-") (\(k.joined(separator: ", ")))"
         func fresh() -> [[(String, String)]] { (try? s.layer(scope.index)).map { all(s, $0) } ?? [] }
         let was = all(s, scope), before = s.doc.edits, start = differ(was, fresh()); if !start.isEmpty { strange += 1; fault("before any change", "\(tag): \(start.joined(separator: "; "))"); return }
@@ -97,18 +107,27 @@ public enum RealCheck {
         func picture() -> [UInt8] { guard area.width > 0, area.width.isFinite, let im = Painter(s, a).pass(page, area, 1, Painter.Job(held: [:], pause: { true }))?.image, let d = im.dataProvider?.data as Data? else { return [] }; return Array(d) }
         let old = picture()
         for o in list where o.fits(n) { autoreleasepool {
+          /// What is left on the screen once nothing is changed any more, here and in the other layers.
+          func traces(_ how: String) {
+            let here = differ(all(s, scope), was); if !here.isEmpty { fault("\(o.name): \(how), it shows otherwise", "\(tag): \(here.joined(separator: "; "))") }
+            for (j, o2) in others.enumerated() where o2.host !== scope { let now = all(s, o2.host), d = differ(now, o2.was); if !d.isEmpty { fault("\(o.name): \(how), another layer shows otherwise", "\(tag) changed \(o2.name): \(d.joined(separator: "; "))"); others[j].was = now } }
+            // The same read anew from the file. Takes long, so only when asked for.
+            if deep { for (j, o2) in others.enumerated() { guard let h = try? s.layer(o2.host.index) else { continue }; let d = differ(o2.was, all(s, h)); if !d.isEmpty, wrong.insert(j).inserted { fault("\(o.name): \(how), read anew it is another", "\(tag) changed \(o2.name): \(d.joined(separator: "; "))") } } } }
           tried += 1; let first = g.painter.affected([n.reach]); let st: Step
-          do { let t = s.turned(around: [n]); st = t.isEmpty ? try o.run(n) : try s.recorded { _ = try s.settle(t); _ = try o.run(n) } } catch { if let x = error as? Refusal { refused[x.message, default: 0] += 1 } else { fault("\(o.name): error", "\(tag): \(error)") }; if s.doc.edits.filter({ !$0.value.isEmpty }) != before.filter({ !$0.value.isEmpty }) { fault("\(o.name): left something behind when refused", tag) }; return }
-          if st.isEmpty { return }
+          do { let t = s.turned(around: [n]); st = t.isEmpty ? try o.run(n) : try s.recorded { _ = try s.settle(t); _ = try o.run(n) } } catch { if let x = error as? Refusal { refused[x.message, default: 0] += 1 } else { fault("\(o.name): error", "\(tag): \(error)") }; if s.doc.edits.filter({ !$0.value.isEmpty }) != before.filter({ !$0.value.isEmpty }) { fault("\(o.name): left something behind when refused", tag) }; traces("refused"); return }
+          if st.isEmpty { traces("nothing done"); return }
           let there = scope.parent?.children.contains { $0 === scope } == true; if there { let d = differ(all(s, scope), fresh()); if !d.isEmpty, ProcessInfo.processInfo.environment["REAL_RAW"] != nil, n.p.type == "INSTANCE" { raw(s, n) }
           if !d.isEmpty { fault("\(o.name): shown otherwise than written", "\(tag): \(d.joined(separator: "; "))") } }
           // Everything that looks different has to be painted again.
-          let news = s.renewed.filter { $0.root === page && !$0.rect.isNull }.map(\.rect); s.renewed = []; let came = st.changed + st.parents.flatMap { p in let w = Set(p.before.map(ObjectIdentifier.init)); return p.node.children.filter { !w.contains(ObjectIdentifier($0)) } }, spots = (first + g.painter.affected(news + s.left(by: st, on: page)) + g.painter.affected(came.filter { $0.top === page }.map(\.reach))).map { $0.insetBy(dx: -1.5, dy: -1.5) }
+          let news = s.renewed.filter { $0.root === page && !$0.rect.isNull }.map(\.rect); s.renewed = []; let came = st.changed + st.parents.flatMap { p in let w = Set(p.before.map(ObjectIdentifier.init)); return p.node.children.filter { !w.contains(ObjectIdentifier($0)) } }, t9 = DispatchTime.now().uptimeNanoseconds, left = s.left(by: st, on: page), spent = Double(DispatchTime.now().uptimeNanoseconds - t9) / 1e6, spots = (first + g.painter.affected(news + left) + g.painter.affected(came.filter { $0.top === page }.map(\.reach))).map { $0.insetBy(dx: -1.5, dy: -1.5) }
+          if spent > slowest.ms { slowest = (spent, st.changed.count, o.name) }
           if old.count > 0, !st.changed.contains(where: { $0 === page }) { let new = picture(), w = Int(area.width), row = old.count / Int(area.height); if new.count == old.count { var lost = 0; for y in 0..<Int(area.height) { for x in 0..<w { let i = y * row + x * 4; if (0..<3).contains(where: { abs(Int(old[i + $0]) - Int(new[i + $0])) > 12 }) { let q = CGPoint(x: area.minX + CGFloat(x) + 0.5, y: area.minY + CGFloat(y) + 0.5); if !spots.contains(where: { $0.contains(q) }) { lost += 1 } } } }; if lost > 6 { fault("\(o.name): not painted again", "\(tag): \(lost) pixels") } } }
-          let back = s.revert(st, a); if s.doc.edits.filter({ !$0.value.isEmpty }) != before.filter({ !$0.value.isEmpty }) { fault("\(o.name): undone, the file differs", tag) }; let d = differ(all(s, scope), was); if !d.isEmpty { fault("\(o.name): undone, it shows otherwise", "\(tag): \(d.joined(separator: "; "))") }
+          let back = s.revert(st, a); if s.doc.edits.filter({ !$0.value.isEmpty }) != before.filter({ !$0.value.isEmpty }) { fault("\(o.name): undone, the file differs", tag) }; 
+          traces("undone")
           if !old.isEmpty, picture() != old { fault("\(o.name): undone, the picture differs", tag) }; _ = back } } } } } }
     print("cases: " + cases.sorted { $0.value > $1.value }.prefix(60).map { "\($0.key) \($0.value)" }.joined(separator: ", ")); print("refused: " + refused.sorted { $0.value > $1.value }.map { "\($0.value) × \($0.key)" }.joined(separator: "; "))
     for (w, x) in faults.sorted(by: { $0.value.n > $1.value.n }) { print("  \(x.n) × \(w)") }
+    print(String(format: "old places worked out in %.2f ms at most, for %d layers", slowest.ms, slowest.layers), "(\(slowest.name))")
     print("\(tried) changes tried on \(cases.values.reduce(0, +)) cases, \(faults.count) kinds of faults, \(strange) layers left out"); return faults.isEmpty }
 }
 private extension Node {
