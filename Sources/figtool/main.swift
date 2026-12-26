@@ -77,6 +77,8 @@ if a.count > 2, a[2] == "manytexttest" { exit(try manyTextTest(URL(fileURLWithPa
 if a.count > 2, a[2] == "eachtest" { exit(try eachTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "wordcliptest" { exit(try wordClipTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "fillstest" { exit(try fillsTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "applycopiestest" { exit(try applyCopiesTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "typesettingstest" { exit(try typeSettingsTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "fonttest" { exit(try fontTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "boldtest" { exit(try boldTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "pagetest" { exit(try pageTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }

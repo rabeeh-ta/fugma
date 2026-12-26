@@ -39,7 +39,7 @@ final class AdjustRow: DragControl {
 /// The picture of a paint. A press on it chooses another one.
 final class PictureView: Control {
   private unowned let editor: Editor; private let paint: Paint, run: () -> Void
-  init(_ e: Editor, _ p: Paint, _ f: @escaping () -> Void) { editor = e; paint = p; run = f; super.init(frame: .zero); toolTip = nil; setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel("Replace image") }
+  init(_ e: Editor, _ p: Paint, _ f: @escaping () -> Void) { editor = e; paint = p; run = f; super.init(frame: .zero); toolTip = nil; setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel("Upload from computer") }
   required init?(coder: NSCoder) { nil }
   /// A picture dropped on it takes its place.
   var take: ((Outside) -> Void)? { didSet { registerForDraggedTypes([.fileURL, .png, .tiff]) } }
@@ -53,7 +53,7 @@ final class PictureView: Control {
     if let h = paint.still, let a = editor.engine?.archive, let im = FillThumbs.get(h, a, { [weak self] in self?.needsDisplay = true }), im.size.width > 0, im.size.height > 0 { let k = min(bounds.width / im.size.width, bounds.height / im.size.height), s = NSSize(width: im.size.width * k, height: im.size.height * k)
       NSGraphicsContext.saveGraphicsState(); p.addClip(); im.draw(in: NSRect(x: bounds.midX - s.width / 2, y: bounds.midY - s.height / 2, width: s.width, height: s.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil); NSGraphicsContext.restoreGraphicsState() }
     if paint.isGif { let f = UI.font(11, .medium), t = NSRect(x: bounds.minX + 8, y: bounds.height - 26, width: width("GIF", f) + 12, height: 18); NSColor.black.withAlphaComponent(0.65).setFill(); NSBezierPath(roundedRect: t, xRadius: 4, yRadius: 4).fill(); write("GIF", f, .white, in: t, .center) }
-    if hovering || focused || pressed { NSColor.black.withAlphaComponent(0.3).setFill(); p.fill(); let f = UI.font(11, .medium), t = "Choose image…", w = width(t, f) + 24, b = NSRect(x: ((bounds.width - w) / 2).rounded(), y: ((bounds.height - 24) / 2).rounded(), width: w, height: 24), o = NSBezierPath(roundedRect: b, xRadius: UI.radius, yRadius: UI.radius); (pressed ? UI.brandDown : UI.brand).setFill(); o.fill(); write(t, f, UI.onAccent, in: b, .center) }
+    if hovering || focused || pressed || PlainPicture.isPlain(paint) { if hovering || pressed { NSColor.black.withAlphaComponent(PlainPicture.isPlain(paint) ? 0.08 : 0.3).setFill(); p.fill() }; let f = UI.font(11, .medium), t = "Upload from computer", w = width(t, f) + 24, b = NSRect(x: ((bounds.width - w) / 2).rounded(), y: ((bounds.height - 24) / 2).rounded(), width: w, height: 24), o = NSBezierPath(roundedRect: b, xRadius: UI.radius, yRadius: UI.radius); (pressed ? UI.brandDown : UI.brand).setFill(); o.fill(); write(t, f, UI.onAccent, in: b, .center) }
     if focused { let o = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.75, dy: 0.75), xRadius: UI.radius, yRadius: UI.radius); o.lineWidth = 1.5; UI.brand.setStroke(); o.stroke() } }
   override func mouseDown(with e: NSEvent) { if press(in: bounds, { pressed = $0 }) { run() } }
   override func keyDown(with e: NSEvent) { if [36, 49, 76].contains(e.keyCode) { run() } else { super.keyDown(with: e) } }

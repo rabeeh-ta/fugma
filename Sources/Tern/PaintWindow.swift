@@ -160,7 +160,7 @@ final class PaintPicker: NSView {
     guard let e = editor, spot.paint != nil else { return }; if e.work.open.map({ $0.list == spot.paint!.list && $0.at == spot.paint!.at }) != true { e.work.stop = 0 }; e.work.open = spot.paint
     if let p = paint, p.isGradient { e.work.stop = min(max(e.work.stop, 0), p.stops.count - 1) }; picker.sync(colour); e.showKnobs() }
   func take(_ v: any Pickable) {
-    let was = spot.node, again = spot.role == v.spot.role; from = v; spot = v.spot; enter(again: again); asked = false; if was !== spot.node { ground = nil }
+    let was = spot.node, again = spot.role == v.spot.role; if !again || was !== v.spot.node || paint?.type == 8 { seeks = false }; from = v; spot = v.spot; enter(again: again); asked = false; if was !== spot.node { ground = nil }
     if mode == .custom { let at = focus(); build(); refocus(at) } else { library?.now = follows }; if !entries.isEmpty { offer() }; picker.sync(colour); weigh(); sized() }
   /// What a new color style is for. The words stay while the page for a variable takes the place.
   private var note: NoteField?, reason = ""
@@ -194,7 +194,7 @@ final class PaintPicker: NSView {
     case .make: y = maker()
     case .custom:
       let l = custom(); if !l.isEmpty { let s = NSStackView(views: l); s.orientation = .vertical; s.alignment = .leading; s.spacing = 0; for x in l { x.widthAnchor.constraint(equalTo: s.widthAnchor).isActive = true }; body.addSubview(s); s.translatesAutoresizingMaskIntoConstraints = false; NSLayoutConstraint.activate([s.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: -1), s.topAnchor.constraint(equalTo: body.topAnchor), s.widthAnchor.constraint(equalToConstant: Self.wide)]); rows = s; y = s.fittingSize.height }
-      if [nil, .colour].contains(paint?.part) { if picker.superview !== body { body.addSubview(picker) }; picker.setFrameOrigin(NSPoint(x: -1, y: y - (line == nil ? 0 : 4))); y = picker.frame.maxY } else { if isGradient { if mixing { blend() } } else { picker.removeFromSuperview() }; y += 12 } }
+      if !seeks, [nil, .colour].contains(paint?.part) { if picker.superview !== body { body.addSubview(picker) }; picker.setFrameOrigin(NSPoint(x: -1, y: y - (line == nil ? 0 : 4))); y = picker.frame.maxY } else { if isGradient, !seeks { if mixing { blend() } } else { picker.removeFromSuperview() }; y += 12 } }
     body.frame = NSRect(x: 0, y: 0, width: Self.wide - 2, height: y); wanted = NSSize(width: Self.wide, height: Self.head + y + 1); if window == nil { setFrameSize(wanted) }; place(); body.scroll(.zero); needsDisplay = true; weigh() }
   /// Opens the window for the color that is chosen in the gradient.
   private func mix(_ typing: Bool = false) { mixing = true; blend(); if typing { DispatchQueue.main.async { [weak self] in self?.picker.type() } } }
@@ -231,12 +231,13 @@ final class PaintPicker: NSView {
     var out: [NSView] = []
     if let p = paint, let at = spot.paint?.at, let n = spot.node, let e = editor, let list = spot.paint?.list {
       let kinds: [(String, String, Bool, () -> Void)] = [("square.fill", "Solid", p.type == 0, { [weak self] in self?.apply(.kind(at, 0)) }), ("tern.gradient", "Gradient", p.isGradient, { [weak self] in self?.apply(.kind(at, 1)) }),
-        ("square.grid.3x3.fill", "Pattern", p.type == 8, {}), ("photo", "Image", p.type == 5, { [weak self, weak e] in if let w = self?.spot.loose { e?.choosePicture(for: w) } else { e?.choosePicture(n, list, at) } })]
-      var l: [NSView] = []; for (icon, help, on, run) in kinds.prefix(spot.loose?.plain == true ? 2 : 4) { var b: Button!; b = Button("", icon: icon, .ghost, help: help) { [weak self] in guard !on else { return }; if icon.hasPrefix("square.grid") { self?.choosePattern(b) } else { run() } }; b.lies = on; b.setAccessibilityValue(on ? "Selected" : nil); l.append(b) }
+        ("square.grid.3x3.fill", "Pattern", p.type == 8, {}), ("photo", "Image", p.type == 5, { [weak self, weak e] in guard let w = self?.spot.loose else { e?.plainPicture(n, list, at); return }; if !w.onLayers, let q = PlainPicture.photo { w.change(picture: .use(q)); self?.back() } else { e?.choosePicture(for: w) } })]
+      var l: [NSView] = []; for (icon, help, on, run) in kinds.prefix(spot.loose?.plain == true ? 2 : 4) { var b: Button!; let on = seeks ? icon.hasPrefix("square.grid") : on; b = Button("", icon: icon, .ghost, help: help) { [weak self] in guard let self, !on else { return }; if icon.hasPrefix("square.grid") { seeks = true; back(); return }; let was = seeks; seeks = false; if was, (icon == "square.fill") == (p.type == 0), (icon == "tern.gradient") == p.isGradient, (icon == "photo") == (p.type == 5) { back() } else { run() } }; b.lies = on; b.setAccessibilityValue(on ? "Selected" : nil); l.append(b) }
       let gap = NSView(); var mix: Button!; mix = Button("", icon: "drop", .ghost, help: "Blend mode: \(Blend.name(p.blend))") { [weak self] in
         MenuList.show(BlendMenu.entries([max(p.blend, 1)], tries: { [weak self] i in if let w = self?.spot.loose { if w.onLayers { w.attempt(.blend(at, i)) }; return }; let l = e.meant(n); e.hands.attempt(l) { g in try g.scene.change(l.map { ($0, [.paint(list, .blend(at, i))]) }) } }, pick: { self?.apply(.blend(at, $0)) }), from: mix.bounds, in: mix) { [weak e] in e?.hands.stop() } }; mix.chosen = p.blend > 1
       l += [gap, mix]; if spot.seen, p.type == 0 { l.append(sight()) }; out += [Self.inset(Self.bar(l, wide: gap, 4), top: 8, 8, 8, bottom: 7), Self.thin()] }
     else if spot.seen, spot.node != nil { let t = title("Contrast"); out += [Self.inset(Self.bar([t, sight()], wide: t), top: 8, 16, 8, bottom: 7), Self.thin()] }
+    if seeks { out.append(Self.inset(Self.column(source(nil)), top: 12, bottom: 4)); return out }
     if isOnSight, !isGradient { out.append(contrast()) }
     guard let p = paint, let n = spot.node, let list = spot.paint?.list, let at = spot.paint?.at, let e = editor else { return out }
     func rows(_ l: [NSView]) { out.append(Self.inset(Self.column(l), top: 12, bottom: 4)) }
@@ -280,19 +281,21 @@ final class PaintPicker: NSView {
 
   // MARK: Patterns
 
-  private func choosePattern(_ from: NSView) {
-    guard let e = editor, let g = e.engine, let page = e.canvas.page, let n = spot.node, let at = spot.paint?.at else { return }
-    let l = g.sync { () -> [(GUID, String, String)] in var out: [(GUID, String, String)] = []
-      func go(_ k: Node, _ d: Int) { for c in k.children.reversed() where out.count < 400 && c.p.visible != false { if c.p.type == "SECTION" { go(c, d + 1); continue }; let id = g.scene.guid(of: c.index), z = c.p.size ?? .zero; guard z.width > 0, z.height > 0, g.scene.obstacle(pattern: id, in: n) == nil else { continue }; out.append((id, c.p.name ?? "Layer", "\(Int(z.width.rounded())) × \(Int(z.height.rounded()))")) } }; go(page, 0); return out }
-    guard !l.isEmpty else { e.say(Refusal("Put a layer beside this one first. A pattern repeats another layer of the page")); return }
-    let now = paint?.pattern?.source; MenuList.show([.header("Repeat which layer?")] + l.map { x in var m = MenuEntry(x.1, checked: x.0 == now) { [weak self] in self?.apply(.pattern(at, .source(x.0))) }; m.shortcut = x.2; return m }, from: from.bounds, in: from, search: l.count > 8) }
+  /// Pattern was chosen, but not yet what it repeats. The paint stays what it was until then.
+  private var seeks = false
+  /// The row that says which layer a pattern repeats. A press lets one click it on the canvas.
+  private func source(_ now: String?) -> [NSView] {
+    let b = Button(now ?? "Select source", icon: now == nil ? "scope" : "square.on.square", now == nil ? .primary : .secondary, help: now == nil ? "Then click the layer to repeat on the canvas" : "The repeated layer. Click to select another") { [weak self] in self?.seek() }; b.setContentCompressionResistancePriority(.init(1), for: .horizontal); if now != nil { return [Setting("Source", b, wide: 120)] }
+    let t = NSTextField(wrappingLabelWithString: "A pattern repeats another layer of this page. Select its source, then click that layer on the canvas."); t.font = UI.font(11); t.textColor = UI.dim; t.preferredMaxLayoutWidth = 208; return [t, b] }
+  private func seek() {
+    guard let e = editor, let g = e.engine, let n = spot.node, let at = spot.paint?.at else { return }
+    LayerPick(e, "Click the layer to repeat", can: { k in g.sync { ["CANVAS", "SECTION"].contains(k.p.type ?? "") || (k.p.size?.width ?? 0) <= 0 || (k.p.size?.height ?? 0) <= 0 ? Refusal("This layer can't be repeated") : g.scene.obstacle(pattern: g.scene.guid(of: k.index), in: n) } }, over: { [weak self] in self?.window?.makeKey() }) { [weak self] k in guard let self else { return }; seeks = false; apply(.pattern(at, .source(g.sync { g.scene.guid(of: k.index) }))) }.begin() }
   private func pattern(_ p: Paint, _ i: Int) -> [NSView] {
     guard let w = p.pattern, let e = editor, let g = e.engine else { return [] }; let what = g.sync { g.scene.position(w.source).map(g.scene.title) }
-    var other: Button!; other = Button(what ?? "Choose a layer…", icon: "square.on.square", .secondary, help: what == nil ? "The repeated layer is gone. Choose another" : "The repeated layer. Click to choose another") { [weak self] in self?.choosePattern(other) }; other.setContentCompressionResistancePriority(.init(1), for: .horizontal)
     let how = Segmented([.init(icon: "square.grid.3x3", help: "Rows and columns"), .init(icon: "rectangle.split.3x1", help: "Every other row moved half a step"), .init(icon: "rectangle.split.1x2", help: "Every other column moved half a step")], index: w.kind, help: "How the copies lie"); how.pick = { [weak self] k in self?.apply(.pattern(i, .kind(k))) }
     func number(_ c: String, _ v: CGFloat, _ r: ClosedRange<Double>, _ help: String, _ f: @escaping (CGFloat) -> PatternChange) -> Field { let q = Field(c, suffix: "%", range: r, help: help); q.value = Field.text(Double(v) * 100); q.commit = { [weak self] in if let v = Double($0) { self?.apply(.pattern(i, f(CGFloat(v) / 100))) } }; q.scrubbing = { [weak self] in self?.attempt(.pattern(i, f(CGFloat($0) / 100))) }; q.scrubbed = { [weak self] in self?.apply(.pattern(i, f(CGFloat($0) / 100))) }; return q }
     func side(_ icons: [String], _ names: [String], _ at: Int, _ help: String, _ f: @escaping (Int) -> PatternChange) -> Segmented { let s = Segmented(zip(icons, names).map { .init(icon: $0, help: $1) }, index: at, help: help); s.pick = { [weak self] k in self?.apply(.pattern(i, f(k))) }; return s }
-    return [Setting("Source", other, wide: 120), Setting("Tile type", how, wide: 120), Setting("Scale", number("", p.scale, 1...10_000, "Size of the copies") { .scale($0) }, wide: 120), Setting("Spacing", number("X", w.gap.x, -95...1000, "Space across, as a part of one copy") { .gap(x: $0, y: nil) }, wide: 120), Setting("", number("Y", w.gap.y, -95...1000, "Space down, as a part of one copy") { .gap(x: nil, y: $0) }, wide: 120),
+    return source(what ?? "Missing layer") + [Setting("Tile type", how, wide: 120), Setting("Scale", number("", p.scale, 1...10_000, "Size of the copies") { .scale($0) }, wide: 120), Setting("Spacing", number("X", w.gap.x, -95...1000, "Space across, as a part of one copy") { .gap(x: $0, y: nil) }, wide: 120), Setting("", number("Y", w.gap.y, -95...1000, "Space down, as a part of one copy") { .gap(x: nil, y: $0) }, wide: 120),
       Setting("Alignment", side(["align.horizontal.left", "align.horizontal.center", "align.horizontal.right"], ["From the left", "Around the middle", "Up to the right"], w.across, "Where the copies start across") { .across($0) }, wide: 120), Setting("", side(["align.vertical.top", "align.vertical.center", "align.vertical.bottom"], ["From the top", "Around the middle", "Up to the bottom"], w.down, "Where the copies start down") { .down($0) }, wide: 120)] }
 
   // MARK: Contrast

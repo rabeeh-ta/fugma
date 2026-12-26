@@ -74,8 +74,11 @@ extension Scene {
       if s.features["sups"] != nil || s.features["subs"] != nil { s.features["sups"] = nil; s.features["subs"] = nil; f["toggledOnOTFeatures"] = switched(s, 1) }
       return (f, [])
     case .feature(let tag, let on):
-      let usual = Lettering(tag: tag, name: "").isUsual; s.features[tag] = on == usual ? nil : on ? 1 : 0
+      let usual = Lettering(tag: tag, name: "").isUsual; s.features[tag] = on == usual ? nil : on ? 1 : 0; if on, let other = Fonts.against[tag] { s.features[other] = nil }
       var f: [String: Data?] = ["toggledOnOTFeatures": switched(s, 1), "toggledOffOTFeatures": switched(s, 0)]; if on, let k = ["liga": "fontVariantCommonLigatures", "calt": "fontVariantContextualLigatures"][tag] { f[k] = Data([1]) }
+      // Kinds of figures aren't in those lists: the format has a field for each pair. And what such a field switched on has to go off there too.
+      for (k, one, two) in [("fontVariantNumericSpacing", "pnum", "tnum"), ("fontVariantNumericFigure", "lnum", "onum"), ("fontVariantNumericFraction", "frac", "afrc")] where tag == one || tag == two { f[k] = uint(s.features[two] == 1 ? 2 : s.features[one] == 1 ? 1 : 0) }
+      if !on, let k = ["zero": "fontVariantSlashedZero", "ordn": "fontVariantOrdinal", "dlig": "fontVariantDiscretionaryLigatures", "hlig": "fontVariantHistoricalLigatures"][tag] { f[k] = Data([0]) }
       return (f.filter { has("NodeChange", $0.key) }, [])
     case .alignH, .alignV, .autoSize, .list, .listFrom, .indent, .link, .truncate, .maxLines, .trim, .paragraphGap, .firstLine, .listGap, .hangMarks, .hangList, .wrap, .side, .lineKind, .lineThickness, .lineOffset, .lineSkips, .lineColor: return ([:], [])
     case .axis(let tag, let v): return (try turned(&s, tag, v), ["FONT_VARIATIONS"]) }

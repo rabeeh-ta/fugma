@@ -123,6 +123,8 @@ final class TextEditing: NSView, NSTextInputClient {
   private func go(_ m: Moment) { fresh = nil; model = m.model; mates = m.mates; reworded = m.reworded; arrived = m.arrived; from = m.from; to = m.to; marked = nil; lastKind = ""; arrange(); moved() }
   /// Several changes that are one step back.
   func keep(steps n: Int) { if past.count > n { past.removeLast(past.count - n) }; lastKind = "" }
+  /// Several changes to the look of the same letters, as one step back.
+  func change(_ l: [TextChange]) { let n = past.count; for c in l { change(c) }; keep(steps: n + 1) }
   var canGoBack: Bool { !past.isEmpty }; var canGoForward: Bool { !future.isEmpty }
   func back() { guard let m = past.popLast() else { NSSound.beep(); return }; future.append(moment); go(m) }
   func forward() { guard let m = future.popLast() else { NSSound.beep(); return }; past.append(moment); go(m) }

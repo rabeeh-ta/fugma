@@ -110,7 +110,7 @@ extension Scene {
     if let v = try code("fontVariantCaps"), v > 0 { for t in [[], ["smcp"], ["smcp", "c2sc"], ["pcap"], ["pcap", "c2pc"], ["unic"], ["titl"]][min(v, 6)] { s.features[t] = 1 } }
     if let e = doc.schema.index["OpenTypeFeature"] { let names = Dictionary(doc.schema.defs[e].fields.map { ($0.id, $0.name.lowercased()) }, uniquingKeysWith: { a, _ in a })
       for (k, on) in [("toggledOnOTFeatures", 1), ("toggledOffOTFeatures", 0)] { if let d = f[k] {
-        for (t, v) in s.features where v == on && !["liga", "calt", "smcp", "c2sc"].contains(t) { s.features[t] = nil }
+        for (t, v) in s.features where v == on && !["liga", "calt", "smcp", "c2sc", "pnum", "tnum", "lnum", "onum", "frac"].contains(t) { s.features[t] = nil }     // figures have fields of their own, which this list says nothing about
         for id in try read(d, { try $0.list { try $0.varuint() } }) { if let n = names[id] { s.features[n] = on } } } } }
   }
   /// One colour to show for a list of paints: the first visible one.

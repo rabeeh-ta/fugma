@@ -43,6 +43,10 @@ extension Driver {
       guard parts.count == 2 else { return 0.1 }; let homes = [PaintWindow.current?.contentView, SideWindow.current?.contentView, editor.root].compactMap { $0 }
       if w[0] == "segset" { guard let s = homes.lazy.compactMap({ v in (self.all(v) as [Segmented]).first { $0.toolTip == parts[0] || $0.accessibilityLabel() == parts[0] } }).first, let i = Int(parts[1]) else { log += "NOT FOUND parts \(parts[0])\n"; return 0.1 }; s.pick(i); return 0.5 }
       guard let d = homes.lazy.compactMap({ v in (self.all(v) as [Dropdown]).first { $0.toolTip == parts[0] } }).first, let i = d.items.firstIndex(of: parts[1]) else { log += "NOT FOUND list \(parts[0])\n"; return 0.1 }; d.pick(i); return 0.5
+    case "placepics":    // placepics /path/a.png /path/b.png : as if these files were chosen for Image/video
+      PicturePlacer.start(editor, w.dropFirst().map { .file(URL(fileURLWithPath: $0)) }); return 0.6
+    case "cover":        // cover : what a click on the canvas means now
+      log += "   cover: \(CanvasCover.current.map { "\($0.accessibilityLabel() ?? "") \(($0 as? PicturePlacer).map { "\($0.count) left" } ?? "")" } ?? "none")\n"; return 0.05
     case "titled":       // titled Create style : presses the button with these words, in the color window, the settings window or the panel
       let homes = [PaintWindow.current?.contentView, SideWindow.current?.contentView, editor.root].compactMap { $0 }; guard let b = homes.lazy.compactMap({ v in (self.all(v) as [Button]).first { $0.title == rest && !$0.isHiddenOrHasHiddenAncestor } }).first else { log += "NOT FOUND button \(rest)\n"; return 0.1 }; _ = b.accessibilityPerformPress(); return 0.5
     case "letters":      // how the letters of the text look, stretch by stretch

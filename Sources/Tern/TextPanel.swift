@@ -58,6 +58,7 @@ final class TextPanel: NSStackView {
     family.pick = { [weak self] in guard let self, Self.families.indices.contains($0) else { return }; self.change(.font(Self.families[$0], nil)) }
     style.pick = { [weak self] in guard let self, self.styles.indices.contains($0), let f = self.model.looks(self.range).first?.family else { return }; self.change(.font(f, self.styles[$0])) }
     if instead == nil {
+      style.custom = { [weak self] in guard let self, let s = model.looks(range).first else { return [] }; return styleEntries(style, s) }
       let back = { [weak self] in guard let self else { return }; editor?.texting?.unchange(); editor?.hands.stop() }; for d in [family, style] { d.untry = back }; for f in [size, line, tracking] { f.untry = back }
       style.tries = { [weak self] in guard let self, styles.indices.contains($0), let f = model.looks(range).first?.family else { return }; tryOut(.font(f, styles[$0])) } }
     across.pick = { [weak self] in self?.change(.alignH($0)) }; down.pick = { [weak self] in self?.change(.alignV($0)) }; box.pick = { [weak self] in self?.change(.autoSize([1, 2, 0][$0])) }
@@ -107,7 +108,7 @@ final class TextPanel: NSStackView {
     if family.items != list { family.items = list }
     if one(\.family), let i = list.firstIndex(of: s.family) { family.index = i } else if one(\.family) { family.items = [s.family] + list; family.index = 0 } else { family.isMixed = true }
     styles = Fonts.styles(s.family).map(\.name); if !styles.contains(where: { $0.lowercased().filter { $0 != " " } == s.style.lowercased().filter { $0 != " " } }) { styles.insert(s.style, at: 0) }
-    if style.items != styles { style.items = styles }
+    if style.items != styles { style.items = styles }; if instead == nil, one(\.family), let e = editor, !Fonts.axes(s).isEmpty { AxisMenu.look(e, s.family) }
     if one(\.fontName) { style.index = styles.firstIndex { $0.lowercased().filter { $0 != " " } == s.style.lowercased().filter { $0 != " " } } ?? 0 } else { style.isMixed = true }
     if !crowd.isEmpty { style.isEnabled = style.isEnabled && one(\.family) }     // a weight belongs to one font
     func set(_ f: Field, _ v: String, _ same: Bool) { if same { f.value = v } else { f.isMixed = true } }

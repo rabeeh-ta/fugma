@@ -78,7 +78,7 @@ extension Editor {
   @objc func inspectOnPage() { focusBoard.close(.page) }
   /// What makes or changes layers and isn't in the list of what needs a selection.
   static let making: Set<String> = ["paste:", "pasteHere", "pasteLook", "selectAll:", "flip", "autoLayout", "flipAcross", "flipDown", "wrapInSection", "fitFrames", "renamePicked", "resetSlot", "deleteContents", "linkBox", "placeImages",
-    "combineUnion", "combineSubtract", "combineIntersect", "combineExclude", "flattenShapes", "outlineBorders", "useAsMask", "editPicked", "simplifyVector", "offsetVector", "splitVector", "stretchBrush", "scatterBrush", "repeatAround", "repeatAcross", "repeatDown",
+    "combineUnion", "combineSubtract", "combineIntersect", "combineExclude", "flattenShapes", "outlineBorders", "useAsMask", "editPicked", "simplifyVector", "offsetVector", "splitVector", "stretchBrush", "scatterBrush", "repeatAround", "applyRepeats", "repeatAcross", "repeatDown",
     "suggestLayout", "newLayoutPicked", "newLayoutPage", "checkDesigns", "newPage", "newDivider", "renameThisPage", "copyThisPage", "removeThisPage"]
   static let reading: Set<Selector> = [#selector(copyText), #selector(copy(_:)), #selector(copyPicture), #selector(copySVG), #selector(copyCSS), #selector(copyIOS), #selector(copyAndroid), #selector(copyLink), #selector(exportLayers), #selector(zoomToSelection)]
 }

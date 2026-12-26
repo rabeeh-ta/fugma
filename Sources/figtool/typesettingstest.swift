@@ -1,0 +1,26 @@
+import Foundation
+import CoreGraphics
+import FigCodec
+
+/// figtool folder typesettingstest : which OpenType features a font has, that figures rule each other out, kerning that is switched off, and the axis settings a file uses the most; written and opened again.
+func typeSettingsTest(_ dir: URL) throws -> Bool {
+  setvbuf(stdout, nil, _IOLBF, 0); var ok = 0, bad = 0; func check(_ w: String, _ b: Bool, _ more: @autoclosure () throws -> String = "") { if b { ok += 1 } else { bad += 1; print("FAIL", w, (try? more()) ?? "") } }
+  let fm = FileManager.default; try fm.createDirectory(at: dir, withIntermediateDirectories: true); let u = dir.appendingPathComponent("type.fig"), v = dir.appendingPathComponent("type-out.fig"); defer { for x in [u, v] { try? fm.removeItem(at: x) } }
+  try Blank.write(to: u); let g = try Engine(u), s = g.scene, p = try s.page(0); defer { g.stop() }; s.shown = p
+  func text(_ w: String, _ family: String, _ style: String, _ l: [TextChange] = []) throws -> Node { var m = TextModel(); m.base.family = family; m.base.style = style; m.base.size = 20; m.autoSize = 1; m.replace(0..<0, with: w, style: 0); var n: Node!; _ = try s.recorded { n = try s.createText(m, in: p, at: CGPoint(x: 0, y: CGFloat(p.children.count) * 40)) }; for c in l { _ = try s.changeTexts([n]) { _ in c } }; return n }
+  func look(_ n: Node, _ q: Scene) throws -> TextStyle { try q.textModel(n).base }
+
+  var inter = TextStyle(); inter.family = "Inter"; inter.style = "Regular"; let has = Fonts.offers(inter); check("Inter has these", ["kern", "tnum", "zero", "calt", "case"].allSatisfy(has.contains), "\(has.sorted())"); check("and not these", !has.contains("swsh") && !has.contains("smcq")); check("what it has are what the list of letter shapes has", Fonts.letterings(inter).allSatisfy { has.contains($0.tag) })
+  let a = try text("0123 AV", "Inter", "Regular", [.feature("tnum", true), .feature("zero", true)]); check("two at once", try look(a, s).features == ["tnum": 1, "zero": 1], "\(try look(a, s).features)")
+  _ = try s.changeTexts([a]) { _ in .feature("pnum", true) }; check("proportional rules out monospaced", try look(a, s).features == ["pnum": 1, "zero": 1], "\(try look(a, s).features)"); _ = try s.changeTexts([a]) { _ in .feature("onum", true) }; _ = try s.changeTexts([a]) { _ in .feature("lnum", true) }; let f = try look(a, s).features; check("lining rules out old-style", f["onum"] == nil && f["lnum"] == 1)
+  _ = try s.changeTexts([a]) { _ in .feature("zero", false) }; check("off again", try look(a, s).features["zero"] == nil); _ = try s.changeTexts([a]) { _ in .feature("frac", true) }; check("fractions", try look(a, s).features["frac"] == 1); _ = try s.changeTexts([a]) { _ in .feature("frac", false) }; check("no fractions", try look(a, s).features["frac"] == nil)
+  let wide = try text(String(repeating: "AVATo", count: 12), "Inter", "Regular"), w0 = wide.p.size!.width; let st = try s.changeTexts([wide]) { _ in .feature("kern", false) }; let w1 = wide.p.size!.width; check("without kerning letters stand further apart", w1 > w0 + 0.5, "\(w0) \(w1)"); check("it is off", try look(wide, s).features["kern"] == 0); _ = s.revert(st, g.archive); check("undone", wide.p.size!.width == w0); _ = try s.changeTexts([wide]) { _ in .feature("kern", false) }
+  check("the usual ones", Lettering.usual("liga") && Lettering.usual("kern") && !Lettering.usual("tnum"))
+
+  // Axis settings of a variable font that no named style has
+  let weight = 2003265652; if Fonts.has("Montserrat", "Regular"), let named = Fonts.styles("Montserrat").map(\.name).last, var q = Optional(TextStyle()) { q.family = "Montserrat"; q.style = "Regular"; check("it has a weight to vary", Fonts.axes(q).contains { $0.tag == weight })
+    for x in [450, 333, 450, 450, 620, 333] as [CGFloat] { _ = try text("Weight \(Int(x))", "Montserrat", "Regular", [.axis(weight, x)]) }; _ = try text("Named", "Montserrat", named); _ = try text("As it is", "Montserrat", "Regular", [.axis(weight, 400)]); _ = try text("Other", "Inter", "Regular")
+    let l = s.axisUses("Montserrat")!.map { "\($0.axes.map { "\(Int($0.value))" }.joined(separator: " ")) x\($0.count)" }; check("the most used first, no named ones", l == ["450 x3", "333 x2", "620 x1"], "\(l)"); check("only so many", s.axisUses("Montserrat", most: 2)!.count == 2); check("nothing for a font without axes, or that isn't there", s.axisUses("Poppins")!.isEmpty && s.axisUses("No such font")!.isEmpty); check("it can be stopped", s.axisUses("Montserrat", { false }) == nil) } else { check("Montserrat for this test", false) }
+  let want = try p.children.filter { $0.p.type == "TEXT" }.map { try look($0, s) }.map { "\($0.features) \($0.variations)" }; try s.export(from: g.archive, to: v); let e = try Engine(v), o = try e.scene.page(0); defer { e.stop() }; e.scene.shown = o; let now = try o.children.filter { $0.p.type == "TEXT" }.map { try look($0, e.scene) }.map { "\($0.features) \($0.variations)" }
+  check("opened again", now.count == want.count && Swift.zip(now, want).allSatisfy { $0.count == $1.count }, "\(now) \(want)"); check("kerning is still off", now.contains { $0.contains("\"kern\": 0") }, "\(now)")
+  print("typesettingstest: \(ok) checks passed, \(bad) failed"); return withExtendedLifetime((g, o)) { bad == 0 } }

@@ -4,7 +4,7 @@ import CoreText
 /// The other shapes of letters a font brings along: stylistic sets, character variants, ligatures and figures.
 public struct Lettering: Equatable, Sendable { public let tag: String, name: String
   /// Fonts use these unless they are told not to.
-  public var isUsual: Bool { ["liga", "calt", "clig", "kern"].contains(tag) } }
+  public var isUsual: Bool { Self.usual(tag) }; public static func usual(_ t: String) -> Bool { ["liga", "calt", "clig", "kern"].contains(t) } }
 extension Fonts {
   nonisolated(unsafe) private static var known: [String: [Lettering]] = [:]
   private static let names = ["liga": "Ligatures", "calt": "Contextual alternates", "dlig": "Rare ligatures", "hlig": "Historical ligatures", "case": "Case-sensitive forms", "cpsp": "Capital spacing", "zero": "Slashed zero", "tnum": "Monospaced numbers", "pnum": "Proportional numbers", "lnum": "Lining numbers", "onum": "Old-style numbers",

@@ -38,7 +38,7 @@ enum EffectKnobs {
       if x.noise == 2 { out.append(row("Second color", colour(x.second, "Second color") { .set(i, .second($0)) })) }
       return out
     default:
-      return [row("Light angle", number(.angle, "", x.angle, -180...180, "Where the light comes from. 0 is the right, 90 is above", "°") { .set(i, .angle($0)) }), row("Light", part(.light, x.light, "Strength of the light") { .light($0) }),
+      return [row("Light angle", number(.angle, "", x.angle, -180...180, "Where the light comes from. 0 is the right, 90 is above", "°") { .set(i, .angle($0)) }), row("Light intensity", part(.light, x.light, "Strength of the light") { .light($0) }),
         row("Refraction", part(.bend, x.bend, "How much the edge bends what is behind") { .bend($0) }), row("Depth", number(.depth, "", x.depth, 0...1000, "How wide the edge of the glass is", "") { .set(i, .depth($0)) }),
         row("Dispersion", part(.parting, x.parting, "How far colors part at the edge") { .parting($0) }), row("Frost", number(.blur, "", e.radius, 0...1000, "Blur of what is behind", "") { .radius(i, $0) })] }
   }

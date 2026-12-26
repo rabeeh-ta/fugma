@@ -35,7 +35,7 @@ extension Editor {
     guard let g = engine, let root, !picked.isEmpty else { NSSound.beep(); return }; let l = g.sync { g.scene.tops(picked) }, page = canvas.page; if l.contains(where: \.insideInstance) { Toast.show("Layers in an instance can't be rasterized", .info, in: root); return }
     DispatchQueue.global(qos: .userInitiated).async { let p = Painter(g.scene, g.archive); let r = Result { try l.map { n in let x = try g.shared { _ in try p.raster(n, scale: 2) }; return (node: n, photo: x.photo, frame: x.frame) } }
       DispatchQueue.main.async { guard self.engine === g, self.canvas.page === page else { return }; switch r { case .success(let all): self.act { g in try g.scene.rasterize(all, g.archive) as (Step, [Node]?) }; case .failure(let e): self.say(e as? Refusal ?? Refusal("That couldn't be drawn")) } } } }
-  @objc func placeImages() { if looksOnly() { return }; let l = ask(many: true); if !l.isEmpty { placeInView(l.map { .file($0) }) } }
+  @objc func placeImages() { if looksOnly() { return }; PicturePlacer.start(self, ask(many: true).map { .file($0) }) }
   /// In the middle of the selected frame, or of what is in view.
   func placeInView(_ l: [Outside]) {
     guard canvas.page != nil else { return }

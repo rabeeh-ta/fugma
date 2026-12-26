@@ -271,7 +271,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   }
   func rule() -> NSView { let v = edge(); v.heightAnchor.constraint(equalToConstant: 18).isActive = true; return v }
   func edge() -> NSView { let v = NSView(); v.fill(UI.line); v.widthAnchor.constraint(equalToConstant: 1).isActive = true; return v }
-  func tool(hand: Bool = false, shape: String? = nil) { if shape != nil, handover.inspecting { return }; canvas.hand = hand; canvas.shape = shape; dock.show(hand ? "HAND" : shape ?? "MOVE"); scaler.use(false); showSizes(); toolChanged(shape, hand: hand) }
+  func tool(hand: Bool = false, shape: String? = nil) { if shape != nil, handover.inspecting { return }; CanvasCover.current?.end(); canvas.hand = hand; canvas.shape = shape; dock.show(hand ? "HAND" : shape ?? "MOVE"); scaler.use(false); showSizes(); toolChanged(shape, hand: hand) }
 
   // Adding, copying, removing and ordering layers
   private(set) lazy var framePlus = FramePlus(self)

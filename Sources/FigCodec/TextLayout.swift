@@ -230,7 +230,8 @@ public struct TextLayout {
           default: break }
         source.append(contentsOf: repeatElement(j, count: t.utf16.count)); part.append(contentsOf: t.unicodeScalars); j += 1
       }
-      s.append(NSAttributedString(string: String(part), attributes: [kCTFontAttributeName as NSAttributedString.Key: (faces[id] ?? any).font])); i = j
+      var look: [NSAttributedString.Key: Any] = [kCTFontAttributeName as NSAttributedString.Key: (faces[id] ?? any).font]; if st.features["kern"] == 0 { look[kCTKernAttributeName as NSAttributedString.Key] = 0 }     // the font setting alone doesn't switch it off
+      s.append(NSAttributedString(string: String(part), attributes: look)); i = j
     }
     first.append(source.count); let rtl = side == 0 ? Self.rightToLeft(s.string) : side == 2
     if side > 0 { var way: CTWritingDirection = rtl ? .rightToLeft : .leftToRight
