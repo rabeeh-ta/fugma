@@ -68,7 +68,7 @@ extension Scene {
   /// How records speak of a variable: by key when it came from a library, by id when it was made in this file.
   func variableID(_ g: GUID) throws -> Data {
     guard let i = byGUID[g], !doc.bytes(i).isEmpty else { throw Refusal(message: "That variable isn't there any more") }; let f = try own(i)
-    if let k = f["key"], f["sourceLibraryKey"] != nil, let s = try? read(k, { try $0.string() }), varKeys[s] == g { return try rewrite("VariableID", Data([0]), ["assetRef": rewrite("AssetRef", Data([0]), ["key": k, "version": f["version"] ?? encodedWord("")])]) }
+    if let k = f["key"], f["sourceLibraryKey"] != nil, let s = try? read(k, { try $0.string() }), keyed(s, f["version"].flatMap { v in try? read(v) { try $0.string() } }) == g { return try rewrite("VariableID", Data([0]), ["assetRef": rewrite("AssetRef", Data([0]), ["key": k, "version": f["version"] ?? encodedWord("")])]) }
     return try rewrite("VariableID", Data([0]), ["guid": encoded(guid: g)]) }
   private func encodedWord(_ s: String) -> Data { var w = Writer(); w.string(s); return w.d }
   func follows(_ g: GUID, _ kind: String) throws -> Data {

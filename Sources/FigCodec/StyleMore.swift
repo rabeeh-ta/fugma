@@ -60,7 +60,7 @@ extension Scene {
       for i in all.lowerBound + c * step..<min(all.upperBound, all.lowerBound + (c + 1) * step) where !isGone(i) && !home.contains(i) { autoreleasepool {
         guard let d = record(plain: i), d.count > 24 else { return }
         _ = try? links(d) { _, x in let f = try self.fields("StyleId", x)
-          if let g = try f["guid"].map({ try self.read($0) { try $0.guid() } }) { if g != Self.noStyle { ids[g, default: 0] += 1 } } else if let a = f["assetRef"], let k = try self.fields("AssetRef", a)["key"].map({ try self.read($0) { try $0.string() } }) { keys[k, default: 0] += 1 }
+          if let g = try f["guid"].map({ try self.read($0) { try $0.guid() } }) { if g != Self.noStyle { ids[g, default: 0] += 1 } } else if let a = f["assetRef"], let k = try self.fields("AssetRef", a)["key"].map({ try self.read($0) { try $0.string() } }) { if self.twins[k] != nil, let g = self.keyed(k, self.version(a)) { ids[g, default: 0] += 1 } else { keys[k, default: 0] += 1 } }
           return nil } } }
       gate.lock(); out.ids.merge(ids, uniquingKeysWith: +); out.keys.merge(keys, uniquingKeysWith: +); gate.unlock() }
     sum.ids.merge(out.ids, uniquingKeysWith: +); sum.keys.merge(out.keys, uniquingKeysWith: +) }

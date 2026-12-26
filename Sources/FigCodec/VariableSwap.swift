@@ -62,7 +62,7 @@ public final class VariableSwap: @unchecked Sendable {
     for (n, i) in slow.sorted().enumerated() { if n % 16 == 0 { pause() }; guard let new = made[i], let now = try restored(new, way(i), picks) else { continue }; made[i] = now }
     records = made.count }
   private func restored(_ d: Data, _ w: [GUID: GUID], _ l: Modes) throws -> Data? {
-    guard let walk = LinkWalk(scene.doc.schema, keys: scene.varKeys) else { return nil }; var f = LinkWalk.Found(); let back = Dictionary(match.pairs.map { ($0.value, $0.key) }, uniquingKeysWith: { a, _ in a }); var pick = w; if let m = w[match.from], let to = modes[m], pick[match.to] == nil { pick[match.to] = to }
+    guard let walk = LinkWalk(scene.doc.schema, keys: scene.varKeys, scene.twins) else { return nil }; var f = LinkWalk.Found(); let back = Dictionary(match.pairs.map { ($0.value, $0.key) }, uniquingKeysWith: { a, _ in a }); var pick = w; if let m = w[match.from], let to = modes[m], pick[match.to] == nil { pick[match.to] = to }
     return try d.withUnsafeBytes { raw in guard let b = raw.bindMemory(to: UInt8.self).baseAddress else { return nil }; try walk.read(b, 0..<raw.count, drawn: true, &f); var cuts: [(Range<Int>, Data)] = []
       for a in f.atoms { let type = scene.doc.schema.defs[a.def].name, was = Data(bytes: b + a.at.lowerBound, count: a.at.count); if let n = try type == "Paint" ? painted(was, pick, back, l) : cast(was, pick, back, l), n != was { cuts.append((a.at, n)) } }
       return cuts.isEmpty ? nil : Self.splice(b, 0..<raw.count, cuts) } }

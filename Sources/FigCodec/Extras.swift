@@ -141,7 +141,7 @@ extension Scene {
   private func alive(_ found: [Int]) -> [Int] { doc.edits.isEmpty ? found : (Set(found).union(doc.edits.keys)).filter { !isGone($0) }.sorted() }
   private func link(_ v: Any?) -> Int? {
     let o = v as? [String: Any]; if let s = o?["guid"] as? String { return Self.guid(s).flatMap(position) }
-    return ((o?["assetRef"] as? [String: Any])?["key"] as? String).flatMap { varKeys[$0] }.flatMap(position) }
+    return keyed(o?["assetRef"]).flatMap(position) }
   /// The grids kept in a record.
   func gridsOf(_ i: Int) -> [LayoutGrid] { worth(gridList((try? fields(i, ["layoutGrids"])) ?? [:]), modes.picks(on: i)) }
   private func gridList(_ f: [String: Any]) -> [LayoutGrid] { (f["layoutGrids"] as? [[String: Any]] ?? []).map(guide) }

@@ -78,7 +78,7 @@ extension Scene {
 
   /// The sets whose variables decide something in a layer, also by way of styles and of other variables.
   func sets(in n: Node) -> Set<GUID> {
-    guard let walk = LinkWalk(doc.schema, keys: varKeys) else { return [] }; var todo = Set<Int>(), seen = Set<Int>(), found = LinkWalk.Found(), vars = Set<GUID>()
+    guard let walk = LinkWalk(doc.schema, keys: varKeys, twins) else { return [] }; var todo = Set<Int>(), seen = Set<Int>(), found = LinkWalk.Found(), vars = Set<GUID>()
     for k in [n] + below(n) { todo.insert(k.index); if let c = component(of: k) { todo.insert(c) }; for g in [k.p.fillStyle, k.p.strokeStyle, k.p.textStyle] { if let g, let i = byGUID[g] { todo.insert(i) } } }
     let links = ["styleIdForText", "styleIdForEffect", "styleIdForGrid"]
     while let i = todo.popFirst() { guard i >= 0, seen.insert(i).inserted else { continue }; let d = doc.bytes(i); guard !d.isEmpty else { continue }

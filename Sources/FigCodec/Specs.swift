@@ -83,7 +83,7 @@ extension Scene {
   /// A style or a variable, named by its id or by its key in a library.
   private func token(link v: Any?) -> Specs.Token? {
     let o = v as? [String: Any]; if let s = o?["guid"] as? String { return token(Self.guid(s)) }
-    return ((o?["assetRef"] as? [String: Any])?["key"] as? String).flatMap { token(varKeys[$0]) } }
+    return token(keyed(o?["assetRef"])) }
   private func number(_ v: Any?) -> CGFloat? { (v as? Double).map { CGFloat($0) } }
   private func length(_ v: Any?) -> Specs.Length? { guard let o = v as? [String: Any], let n = number(o["value"]) else { return nil }; return Specs.Length(value: n, unit: ["RAW": 0, "PIXELS": 1, "PERCENT": 2][o["units"] as? String ?? ""] ?? 0) }
 

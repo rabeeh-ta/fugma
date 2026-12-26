@@ -21,7 +21,7 @@ extension Modes {
     var out = Data(); for (id, d) in l.sorted(by: { $0.id < $1.id }) { out += encoded(id) + d }; out.append(0); return out }
   /// By key when it came from a library, by id when it was made in this file.
   func pointer(_ g: GUID) throws -> Data {
-    if let i = scene.byGUID[g], let f = try? scene.own(i), f["sourceLibraryKey"] != nil, let k = f["key"], let s = try? scene.read(k, { try $0.string() }), scene.varKeys[s] == g { return try full("VariableID", ["assetRef": full("AssetRef", ["key": k, "version": f["version"] ?? encoded(text: "")])]) }
+    if let i = scene.byGUID[g], let f = try? scene.own(i), f["sourceLibraryKey"] != nil, let k = f["key"], let s = try? scene.read(k, { try $0.string() }), scene.keyed(s, f["version"].flatMap { v in try? scene.read(v) { try $0.string() } }) == g { return try full("VariableID", ["assetRef": full("AssetRef", ["key": k, "version": f["version"] ?? encoded(text: "")])]) }
     return try full("VariableID", ["guid": encoded(guid: g)]) }
   /// A value as it is stored next to its mode.
   func stored(_ v: Value, _ kind: Kind) throws -> Data {

@@ -45,7 +45,7 @@ extension Scene {
 
   /// Collections with more than one mode that change how a component looks, through the variables that it and the components in it follow. Reads much, so not for the main thread.
   public func modeSets(of part: Int) -> [Modes.Group] {
-    guard modes.any, let walk = LinkWalk(doc.schema, keys: varKeys) else { return [] }; var seen = Set([part]), todo = [part], used = Set<GUID>(), f = LinkWalk.Found(), left = 20_000
+    guard modes.any, let walk = LinkWalk(doc.schema, keys: varKeys, twins) else { return [] }; var seen = Set([part]), todo = [part], used = Set<GUID>(), f = LinkWalk.Found(), left = 20_000
     while let i = todo.popLast(), left > 0 { left -= 1; let d = doc.bytes(i); guard !d.isEmpty else { continue }
       d.withUnsafeBytes { raw in _ = try? walk.read(raw.bindMemory(to: UInt8.self).baseAddress!, 0..<raw.count, drawn: false, &f) }; for l in f.links { used.insert(l.id) }
       for g in f.swaps + (f.symbol.map { [$0] } ?? []) { if let k = byGUID[g], seen.insert(k).inserted { todo.append(k) } }; for k in inside(i) where seen.insert(k).inserted { todo.append(k) } }

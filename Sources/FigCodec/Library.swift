@@ -94,7 +94,7 @@ extension Scene {
             while true { let id = try r.varuint(); if id == 0 { break }; let fd = try self.doc.schema.field(any, id), at = r.pos
               if id == float { v = .number(Double(try r.float())) }
               else if fd.name == "boolValue" { v = .bool(try r.bool()) } else if fd.name == "textValue" { v = .string(try r.string()) } else if fd.name == "colorValue" { let c = try r.color(); v = .color([c[0], c[1], c[2], 1], c[3]) }
-              else if fd.name == "alias" { try self.each(.VariableID, &r) { n, r in if n == .guid { link = try r.guid() }; if n == .assetRef { try self.each(.AssetRef, &r) { n, r in if n == .key { link = self.varKeys[try r.string()] } } } } }
+              else if fd.name == "alias" { try self.each(.VariableID, &r) { n, r in if n == .guid { link = try r.guid() }; if n == .assetRef { link = try self.asset(&r) } } }
               if r.pos == at { try self.doc.schema.skip(fd, &r) } } } } } }
         out.values.append((m, v, link)) } } } } }
     return out

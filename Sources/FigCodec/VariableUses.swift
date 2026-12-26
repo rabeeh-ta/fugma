@@ -13,13 +13,13 @@ final class LinkWalk {
     mutating func clear() { links.removeAll(keepingCapacity: true); parts.removeAll(keepingCapacity: true); atoms.removeAll(keepingCapacity: true); modes.removeAll(keepingCapacity: true); style = false; symbol = nil; swaps.removeAll(keepingCapacity: true) } }
   private enum Mark: UInt8 { case none, overrides, drawn, path, style, symbol, swap, given, links, modes }
   private struct Turn { var op = Plan.Op(), into: Int32 = -1, mark = Mark.none, ok = false }
-  private let plan: Plan, table: [[Turn]], isMessage: [Bool], linkDef: Int, node: Int, modeDef: Int, atomDefs: Set<Int>, guidField: Int, refField: Int, refDef: Int, keyField: Int, givenDef: Int, givenField: Int, keys: [UInt64: GUID]
+  private let plan: Plan, table: [[Turn]], isMessage: [Bool], linkDef: Int, node: Int, modeDef: Int, atomDefs: Set<Int>, guidField: Int, refField: Int, refDef: Int, keyField: Int, versionField: Int, givenDef: Int, givenField: Int, keys: [UInt64: GUID], twins: [UInt64: [UInt64: GUID]]
   static func hash(_ s: String) -> UInt64 { s.utf8.reduce(14695981039346656037) { ($0 ^ UInt64($1)) &* 1099511628211 } }
   /// nil when the file has no variables.
-  init?(_ s: Schema, keys k: [String: GUID]) {
+  init?(_ s: Schema, keys k: [String: GUID], _ more: [String: [(version: String, id: GUID)]] = [:]) {
     guard let v = s.index["VariableID"], let n = s.index["NodeChange"], let g = s.defs[v].id("guid") else { return nil }
-    plan = s.plan; givenDef = s.index["ComponentPropValue"] ?? -1; givenField = givenDef < 0 ? -1 : s.defs[givenDef].id("guidValue") ?? -1; linkDef = v; node = n; modeDef = s.index["VariableModeBySetMap"] ?? -1; guidField = g; refField = s.defs[v].id("assetRef") ?? -1; refDef = s.index["AssetRef"] ?? -1; keyField = refDef < 0 ? -1 : s.defs[refDef].id("key") ?? -1
-    keys = Dictionary(k.map { (Self.hash($0.key), $0.value) }, uniquingKeysWith: { a, _ in a }); atomDefs = Set(["Paint", "Effect"].compactMap { s.index[$0] })
+    plan = s.plan; givenDef = s.index["ComponentPropValue"] ?? -1; givenField = givenDef < 0 ? -1 : s.defs[givenDef].id("guidValue") ?? -1; linkDef = v; node = n; modeDef = s.index["VariableModeBySetMap"] ?? -1; guidField = g; refField = s.defs[v].id("assetRef") ?? -1; refDef = s.index["AssetRef"] ?? -1; keyField = refDef < 0 ? -1 : s.defs[refDef].id("key") ?? -1; versionField = refDef < 0 || more.isEmpty ? -1 : s.defs[refDef].id("version") ?? -1
+    keys = Dictionary(k.map { (Self.hash($0.key), $0.value) }, uniquingKeysWith: { a, _ in a }); twins = Dictionary(more.map { (Self.hash($0.key), Dictionary($0.value.map { (Self.hash($0.version), $0.id) }, uniquingKeysWith: { a, _ in a })) }, uniquingKeysWith: { a, _ in a }); atomDefs = Set(["Paint", "Effect"].compactMap { s.index[$0] })
     var holds = Set([v, modeDef]), more = true; while more { more = false; for (i, d) in s.defs.enumerated() where !holds.contains(i) && d.kind != .enumeration && d.fields.contains(where: { holds.contains($0.type) }) { holds.insert(i); more = true } }
     isMessage = s.defs.map { $0.kind == .message }
     table = s.defs.enumerated().map { i, d in guard d.kind != .enumeration, holds.contains(i) else { return [] }
@@ -57,8 +57,9 @@ final class LinkWalk {
     while true { let id = try Plan.varuint(&p, end); if id == 0 { return g }
       if id == guidField { let a = try Plan.varuint(&p, end); g = GUID(a & 0xffffffff) << 32 | GUID(try Plan.varuint(&p, end) & 0xffffffff); continue }
       guard id == refField, refDef >= 0 else { p = try plan.skip(plan.op(linkDef, id), p, end); continue }
-      while true { let k = try Plan.varuint(&p, end); if k == 0 { break }; guard k == keyField else { p = try plan.skip(plan.op(refDef, k), p, end); continue }
-        var h: UInt64 = 14695981039346656037; while true { guard p < end else { throw FigError.truncated }; let b = p.pointee; p += 1; if b == 0 { break }; h = (h ^ UInt64(b)) &* 1099511628211 }; if g == nil { g = keys[h] } } } }
+      var key: UInt64?, version: UInt64?; defer { if g == nil, let key { g = version.flatMap { twins[key]?[$0] } ?? keys[key] } }
+      while true { let k = try Plan.varuint(&p, end); if k == 0 { break }; guard k == keyField || k == versionField else { p = try plan.skip(plan.op(refDef, k), p, end); continue }
+        var h: UInt64 = 14695981039346656037; while true { guard p < end else { throw FigError.truncated }; let b = p.pointee; p += 1; if b == 0 { break }; h = (h ^ UInt64(b)) &* 1099511628211 }; if k == keyField { key = h } else { version = h } } } }
 }
 
 /// How much something is used.
@@ -97,7 +98,7 @@ public final class VariableSearch: @unchecked Sendable {
   var records: Int { starts.count }; func isVariable(_ i: Int) -> Bool { let k = type(i); return k == variable || k == set }
   /// Needs the document, see `Engine.shared`. `pause` lets others in.
   public init(_ s: Scene, _ pause: () -> Void = {}) {
-    message = s.doc.message; starts = s.doc.nodes; types = s.doc.columns.type; edits = s.doc.edits; walk = LinkWalk(s.doc.schema, keys: s.varKeys); shelf = s.modes.uses; pages = s.pages; schema = s.doc.schema
+    message = s.doc.message; starts = s.doc.nodes; types = s.doc.columns.type; edits = s.doc.edits; walk = LinkWalk(s.doc.schema, keys: s.varKeys, s.twins); shelf = s.modes.uses; pages = s.pages; schema = s.doc.schema
     func type(_ n: String) -> Int { s.typeNames.first { $0.value == n }?.key ?? -1 }; variable = type("VARIABLE"); set = type("VARIABLE_SET"); let symbol = type("SYMBOL")
     var more: [Int: Int] = [:]; for i in edits.keys where i >= types.count { more[i] = s.heads[i].type }; extra = more
     var of: [GUID: GUID] = [:]; for (n, i) in s.records(of: "VARIABLE").enumerated() { let g = s.guid(of: i); if n % 32 == 0 { pause() }; if let h = s.modes.variable(g)?.set { of[g] = h } }; sets = of

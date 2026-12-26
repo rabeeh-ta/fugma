@@ -96,12 +96,16 @@ public struct PartsCheck {
     for i in s.heads.indices where s.doc.edits[i] == nil { let a = s.doc.bytes(i); guard !a.isEmpty else { continue }; guard let k = o.byGUID[s.guid(of: i)] else { out.append("\(s.kind(i)) is gone"); continue }
       if o.doc.bytes(k) != a, !(s.kind(i) == "INSTANCE" && (try? s.load(i))?.symbol == g) { out.append("\(s.kind(i)): " + s.fieldsApart(i, a, o.doc.bytes(k))) } }
     return out }
+  /// The versions of library variables and styles that a record names.
+  public func versions(_ i: Int) -> [String] {
+    func all(_ v: Any) -> [String] { if let l = v as? [Any] { return l.flatMap(all) }; guard let m = v as? [String: Any] else { return [] }; return (m["assetRef"] as? [String: Any])?["version"].map { ["\($0)"] } ?? m.keys.sorted().flatMap { all(m[$0]!) } }
+    return (try? s.fields(i, ["fillPaints", "strokePaints", "effects", "styleIdForText", "styleIdForFill", "variableConsumptionMap", "symbolData"])).map { d in d.keys.sorted().flatMap { all(d[$0]!) } } ?? [] }
   /// How many collections a record names a mode for, or none.
   public func modeSets(_ n: Node) -> Int { modes((try? s.own(n.index))?["variableModeBySetMap"]).count }
   /// The copies of a component on a page, as they are in the window.
   public func copies(of main: Int, on page: Node) -> [Node] { s.copies(of: [main], on: page).filter { s.component(of: $0) == main && !$0.insideInstance } }
   /// For tests: a style, a variable or a collection as one that came from a library.
-  public func fromLibrary(_ g: GUID, _ key: String) throws { guard let i = s.byGUID[g] else { return }; _ = try s.recorded { s.note(i, s.recorder!); try s.patch(i, ["key": encoded(text: key)].merging(s.kind(i).hasPrefix("VARIABLE") ? ["sourceLibraryKey": encoded(text: "f00d")] : ["isPublishable": Data?.none]) { $1 }) } }
+  public func fromLibrary(_ g: GUID, _ key: String, _ version: String = "") throws { guard let i = s.byGUID[g] else { return }; _ = try s.recorded { s.note(i, s.recorder!); try s.patch(i, ["key": encoded(text: key), "version": encoded(text: version)].merging(s.kind(i).hasPrefix("VARIABLE") ? ["sourceLibraryKey": encoded(text: "f00d")] : ["isPublishable": Data?.none]) { $1 }) } }
 
   /// What an instance says about itself and could take back: neither its place, name and size nor what stands for nothing.
   public func own(_ n: Node) -> [String] {

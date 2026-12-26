@@ -68,7 +68,7 @@ extension Scene {
   func styleRecord(_ link: Data?) -> Int? {
     guard let link, let f = try? fields("StyleId", link) else { return nil }
     if let g = f["guid"].flatMap({ try? read($0) { try $0.guid() } }) { return g == Self.noStyle ? nil : byGUID[g] }
-    guard let a = f["assetRef"], let k = (try? fields("AssetRef", a))?["key"] else { return nil }; _ = findStyles(); return styles.byKey[text(k)]
+    guard let a = f["assetRef"], let k = (try? fields("AssetRef", a))?["key"] else { return nil }; _ = findStyles(); let key = text(k); return twins[key] == nil ? styles.byKey[key] : keyed(key, version(a)).flatMap { byGUID[$0] }
   }
   func use(_ link: Data?) -> StyleUse {
     guard let link, link != Data([0]) else { return .none }

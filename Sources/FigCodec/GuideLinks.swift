@@ -27,7 +27,7 @@ extension Scene {
   func guide(_ v: [String: Any]) -> LayoutGrid {
     var g = LayoutGrid(v)
     for k in GuideNumber.allCases { guard let a = ((v[k.link] as? [String: Any])?["value"] as? [String: Any])?["alias"] as? [String: Any] else { continue }
-      if let id = (a["guid"] as? String).flatMap(Self.guid) ?? ((a["assetRef"] as? [String: Any])?["key"] as? String).flatMap({ varKeys[$0] }) { g.links[k] = id } }
+      if let id = (a["guid"] as? String).flatMap(Self.guid) ?? keyed(a["assetRef"]) { g.links[k] = id } }
     return g }
   /// Guides with the numbers their variables are worth in these modes. One whose variable isn't there keeps what is stored beside it.
   func worth(_ l: [LayoutGrid], _ picks: @autoclosure () -> [GUID: GUID]) -> [LayoutGrid] {

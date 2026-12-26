@@ -411,6 +411,8 @@ public final class Scene {
   /// A paint with a GIF was read. The player looks for them only then.
   public internal(set) var hasGifs = false
   /// Variables and styles that have a key, as those from a library do.
+  /// Keys that several records have, see `keyed`.
+  var twins: [String: [(version: String, id: GUID)]] = [:]
   var varKeys: [String: GUID] = [:], varCache: [GUID: [CGFloat]] = [:]
   var tables: [Int: (over: Table, derived: Table)] = [:]
   /// Variables with more than one value, such as light and dark.
@@ -467,8 +469,9 @@ public final class Scene {
     propFields = Dictionary((d.schema.index["ComponentPropNodeField"].map { d.schema.defs[$0].fields } ?? []).map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
     plan = d.schema.plan
     defs = D.allCases.map { (try? d.schema.plan.def($0)) ?? -1 }
-    for k in d.columns.keys { varKeys[d.text(at: k.at)] = d.columns.guid[Int(k.node)] }
+    var again: [String: [GUID]] = [:]; for k in d.columns.keys { let t = d.text(at: k.at), g = d.columns.guid[Int(k.node)]; if let was = varKeys.updateValue(g, forKey: t) { again[t, default: [was]].append(g) } }
     let t = d.takeTree(); byGUID = t.map; kids = Children(d, t.map, t.tree); Trace.mark("children")
+    twins = again.mapValues { l in l.compactMap { g in byGUID[g].flatMap { try? own($0)["version"] }.flatMap { v in try? read(v) { try $0.string() } }.map { ($0, g) } } }
     let canvas = Set(typeNames.filter { $0.value == "CANVAS" }.map { Int32(truncatingIfNeeded: $0.key) }), one = canvas.count == 1 ? canvas.first : nil
     let found = try d.columns.type.indices.filter { let t = d.columns.type[$0]; return try (one.map { $0 == t } ?? canvas.contains(t)) && load($0).visible != false }
     pages = kids.ordered(found); opened = pages
@@ -477,7 +480,7 @@ public final class Scene {
 
   /// The same layers once more, for work this scene must not hear of. Nothing is read again, and what is remembered of layers doesn't come along.
   init(beside s: Scene) {
-    doc = FigDocument(beside: s.doc); typeNames = s.typeNames; propFields = s.propFields; plan = s.plan; defs = s.defs; byGUID = s.byGUID; kids = s.kids; varKeys = s.varKeys; pages = s.pages; opened = s.opened; holders = s.holders; nextSession = s.nextSession; nextLocal = s.nextLocal
+    doc = FigDocument(beside: s.doc); typeNames = s.typeNames; propFields = s.propFields; plan = s.plan; defs = s.defs; byGUID = s.byGUID; kids = s.kids; varKeys = s.varKeys; twins = s.twins; pages = s.pages; opened = s.opened; holders = s.holders; nextSession = s.nextSession; nextLocal = s.nextLocal
     newParent = s.newParent; newType = s.newType; newHeads = s.newHeads; newOrder = s.newOrder }
 
   @inline(__always) func each(_ def: D, _ r: inout Reader, _ body: (F, inout Reader) throws -> Void) throws {
@@ -537,9 +540,19 @@ public final class Scene {
       if n == .colorValue { out.color = try r.color() }
       if n == .alias { try self.each(.VariableID, &r) { n, r in
         if n == .guid { out.alias = try r.guid() }
-        if n == .assetRef { try self.each(.AssetRef, &r) { n, r in if n == .key { out.alias = self.varKeys[try r.string()] } } } } } } } }
+        if n == .assetRef { out.alias = try self.asset(&r) } } } } } }
     return out
   }
+  /// The variable or the style a link into a library means. A file can hold two versions of one, both with the same key, for components that were taken from the library at different times.
+  /// Each link names its version, and that is always one of a record (504,250 of 504,250 links in real files whose key is there).
+  func keyed(_ key: String, _ version: @autoclosure () -> String?) -> GUID? {
+    guard !twins.isEmpty, let l = twins[key], let v = version(), let t = l.first(where: { $0.version == v }) else { return varKeys[key] }; return t.id }
+  func asset(_ r: inout Reader) throws -> GUID? {
+    let at = r.pos; var k: String?; try each(.AssetRef, &r) { n, r in if n == .key { k = try r.string() } }; guard let k else { return nil }
+    return keyed(k, version(Data(bytes: r.base + at, count: r.pos - at))) }
+  func version(_ asset: Data?) -> String? { asset.flatMap { try? fields("AssetRef", $0)["version"] }.flatMap { v in try? read(v) { try $0.string() } } }
+  /// The same for a link that was read as a dictionary.
+  func keyed(_ asset: Any?) -> GUID? { guard let a = asset as? [String: Any], let k = a["key"] as? String else { return nil }; return keyed(k, a["version"] as? String) }
   /// Follows a colour variable to its literal value in the collection's default mode.
   public func variable(_ g: GUID, _ depth: Int = 0) -> [CGFloat]? {
     if let c = varCache[g] { return c }
@@ -607,7 +620,7 @@ public final class Scene {
       default: break } }
   }
   /// The style a link leads to. One that came along from a library is named by its key.
-  func style(_ r: inout Reader) throws -> GUID? { var g: GUID?; try each(.StyleId, &r) { n, r in if n == .guid { g = try r.guid() } else if n == .assetRef { try self.each(.AssetRef, &r) { n, r in if n == .key { g = self.varKeys[try r.string()] } } } }; return g }
+  func style(_ r: inout Reader) throws -> GUID? { var g: GUID?; try each(.StyleId, &r) { n, r in if n == .guid { g = try r.guid() } else if n == .assetRef { g = try self.asset(&r) } }; return g }
   func value(_ r: inout Reader) throws -> PropValue {
     var v = PropValue()
     try each(.ComponentPropValue, &r) { n, r in switch n {

@@ -18,7 +18,7 @@ public final class Modes {
   /// A link to a variable or a set: by id in this file, or by the key it has in its library.
   func target(_ type: String, _ d: Data?) -> GUID? {
     guard let d, let f = try? scene.fields(type, d) else { return nil }; if let g = guid(f["guid"]) { return g }
-    guard let a = f["assetRef"], let k = try? scene.fields("AssetRef", a)["key"], let s = try? scene.read(k, { try $0.string() }) else { return nil }; return type == "VariableSetID" ? set(key: s) : scene.varKeys[s] }
+    guard let a = f["assetRef"], let k = try? scene.fields("AssetRef", a)["key"], let s = try? scene.read(k, { try $0.string() }) else { return nil }; return type == "VariableSetID" ? set(key: s) : scene.keyed(s, scene.version(a)) }
   /// Sets by the key they have in their library. Read the first time a link needs it.
   func set(key: String) -> GUID? {
     if setKeys == nil { var l: [String: GUID] = [:]; for i in scene.records(of: "VARIABLE_SET") { if let k = (try? scene.fields(i: i))?["key"], let s = try? scene.read(k, { try $0.string() }) { l[s] = scene.guid(of: i) } }; setKeys = l }
@@ -467,7 +467,7 @@ extension Scene {
       if let g = says ? g : PropsData.noVariable, k > 0, k < 200 { out[UInt8(k)] = g } } } }
     return (out.isEmpty ? nil : out, variants, by) }
   func link(_ r: inout Reader) throws -> GUID? {
-    var g: GUID?; try each(.VariableID, &r) { n, r in if n == .guid { g = try r.guid() } else if n == .assetRef { try self.each(.AssetRef, &r) { n, r in if n == .key { g = self.varKeys[try r.string()] } } } }; return g }
+    var g: GUID?; try each(.VariableID, &r) { n, r in if n == .guid { g = try r.guid() } else if n == .assetRef { g = try self.asset(&r) } }; return g }
   func stopVars(_ r: inout Reader) throws -> [(Int, GUID)]? {
     var out: [(Int, GUID)] = [], k = 0
     _ = try r.list { r in try self.each(.ColorStopVar, &r) { f, r in if f == .colorVar, let g = try self.alias(&r).alias { out.append((k, g)) } }; k += 1 }
