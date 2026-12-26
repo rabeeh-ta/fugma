@@ -1,0 +1,76 @@
+import Foundation
+import CoreGraphics
+import ImageIO
+import FigCodec
+
+/// figtool folder wordcliptest : letters copied inside a text keep their look, links, styles and lists in the same text, in another one and in another file; and the look of a layer goes onto letters.
+func wordClipTest(_ dir: URL) throws -> Bool {
+  setvbuf(stdout, nil, _IOLBF, 0); var ok = 0, bad = 0; func check(_ w: String, _ b: Bool, _ more: @autoclosure () -> String = "") { if b { ok += 1 } else { bad += 1; print("FAIL", w, more()) } }
+  let fm = FileManager.default; try fm.createDirectory(at: dir, withIntermediateDirectories: true); let u = dir.appendingPathComponent("words.fig"), u2 = dir.appendingPathComponent("other.fig"), v = dir.appendingPathComponent("words-out.fig"), v2 = dir.appendingPathComponent("other-out.fig"); defer { for x in [u, u2, v, v2] { try? fm.removeItem(at: x) } }
+  try Blank.write(to: u); try Blank.write(to: u2); let g = try Engine(u), s = g.scene, p = try s.page(0), h = try Engine(u2), t = h.scene, p2 = try t.page(0); defer { g.stop(); h.stop() }; s.shown = p; t.shown = p2
+  func text(_ w: String, in s: Scene, _ p: Node, _ f: (inout TextModel) throws -> Void = { _ in }) throws -> Node { var m = TextModel(); m.base.family = "Inter"; m.base.style = "Regular"; m.base.size = 20; m.autoSize = 1; m.replace(0..<0, with: w, style: 0); try f(&m); var n: Node!; _ = try s.recorded { n = try s.createText(m, in: p, at: .zero) }; return n }
+  /// What each letter looks like, in words: style, size, color, line, link.
+  func say(_ m: TextModel, _ s: Scene) -> [String] { m.ids.map { id in let k = m.style(id), c = m.color(k).map { Int(($0 * 100).rounded()) }; return "\(k.style) \(Int(k.size)) \(c) \(k.decoration) \(s.goal(of: k).map { "\($0)" } ?? "-")" } }
+  func edit(_ n: Node, _ s: Scene, _ f: (inout TextModel) throws -> Void) throws -> Step { try s.changeText(n) { k in var m = try k.textModel(n); try f(&m); try k.write(n, m) } }
+  let red: [CGFloat] = [1, 0, 0, 0.5]
+
+  // A text with bold, larger, red and linked words
+  let a = try text("One two three four", in: s, p) { m in try s.restyle(&m, 4..<7, .font("Inter", "Bold")); try s.restyle(&m, 4..<7, .size(40)); try s.restyle(&m, 8..<13, .color(red)); try s.restyle(&m, 14..<18, .link(.web("https://example.org"))); try s.restyle(&m, 14..<18, .decoration(1)) }
+  let from = try s.textModel(a), all = say(from, s), copy = try s.copied(2..<18, of: from, in: a); check("the words", copy.text == "e two three four")
+  func paste(_ c: CopiedWords, _ r: Range<Int>, _ n: Node, _ g: Engine) throws -> (Step, Int) { var end = 0; let st = try edit(n, g.scene) { m in let q = try g.scene.paste(c, into: &m, r, in: n, g.archive); end = q.end; g.scene.take(q.came.map { [$0] } ?? []) }; return (st, end) }
+  // The same text
+  var before = s.doc.edits; var (st, end) = try paste(copy, 1..<1, a, g); var m = try s.textModel(a); check("the same text: the words", m.text == "Oe two three fourne two three four" && end == 17, "\(m.text) \(end)"); check("the same text: each letter as it was", Array(say(m, s)[1..<17]) == Array(all[2...]) && Array(say(m, s)[17...]) == Array(all[1...]), "\(say(m, s))")
+  check("no more kinds of letters than before", m.raw.count == from.raw.count, "\(m.raw.count) \(from.raw.count)"); let redo = s.revert(st, g.archive); check("undo", s.doc.edits.count == before.count && before.allSatisfy { s.doc.edits[$0.key] == $0.value }); _ = redo
+  // Another text, with a look of its own
+  let b = try text("Here  there", in: s, p) { m in m.base.size = 12; m.base.style = "Bold"; m.base.color = [0, 0, 1, 1] }; (st, end) = try paste(copy, 5..<5, b, g); m = try s.textModel(b); check("another text: the words", m.text == "Here e two three four there" && end == 21, "\(m.text) \(end)")
+  check("another text: each letter as it was", Array(say(m, s)[5..<21]) == Array(all[2...]), "\(say(m, s)[5..<21])"); check("and its own stay", Set(say(m, s)[0..<5] + say(m, s)[21...]) == ["Bold 12 [0, 0, 100, 100] 0 -"], "\(say(m, s))")
+  (_, end) = try paste(copy, 0..<27, b, g); m = try s.textModel(b); check("in place of everything", m.text == copy.text && say(m, s) == Array(all[2...]) && end == 16, "\(m.text)")
+  let plain = try text("Plain", in: s, p); let part = try s.copied(0..<3, of: from, in: a); _ = try paste(part, 5..<5, plain, g); m = try s.textModel(plain); check("letters without a look of their own need none", m.text == "PlainOne" && m.raw.isEmpty, "\(m.raw.count)")
+
+  // A text that is still being typed for the first time
+  do { var q = TextModel(); q.base = from.base; q.replace(0..<0, with: "New ", style: 0); let r = try s.paste(copy, into: &q, 4..<4, in: nil, g.archive); check("into a new text", r.end == 20 && Array(say(q, s)[4...]) == Array(all[2...]) && q.raw.count == 3, "\(q.raw.count) \(say(q, s))"); var made: Node!; _ = try s.recorded { made = try s.createText(q, in: p, at: CGPoint(x: 0, y: 300)) }; check("and it is written that way", try s.textModel(made).ids.count == 20 && Array(say(s.textModel(made), s)[4...]) == Array(all[2...])) }
+
+  // Lists with their levels
+  func marks(_ n: Node, _ s: Scene) throws -> String { try s.textModel(n).marks.map { $0.isEmpty ? "-" : $0 }.joined(separator: " ") }
+  let list = try text("First\nInner\nLast\nAfter", in: s, p) { m in try s.restyle(&m, 0..<16, .list(1)); try s.restyle(&m, 7..<8, .indent(1)) }; let shown = try marks(list, s); check("a list to copy", shown == "1. a. 2. -", shown)
+  let l = try s.copied(0..<16, of: s.textModel(list), in: list), into = try text("Top\n\nEnd", in: s, p); _ = try paste(l, 4..<4, into, g); var got = try marks(into, s); check("a list goes into an empty line whole", got == "- 1. a. 2. -", got)
+  let beside = try text("Top", in: s, p); _ = try paste(l, 3..<3, beside, g); got = try marks(beside, s); check("behind words the first line stays what it was", got == "- a. 1.", got); let bit = try s.copied(1..<3, of: s.textModel(list), in: list), last = try text("Top\n", in: s, p); _ = try paste(bit, 4..<4, last, g); got = try marks(last, s); check("a part of an item brings no list", got == "- -", got)
+
+  // Shared styles: the same ones in this file, their look in another
+  var model = try s.textModel(plain); let donor = try text("Donor", in: s, p) { m in m.base.size = 28; m.base.style = "Bold" }, title: SharedStyle? = try s.newStyle("Title", from: donor, .text).1
+  if let title { _ = try edit(plain, s) { m in try s.wear(&m, 0..<5, title) }; model = try s.textModel(plain); let c = try s.copied(0..<8, of: model, in: plain), other = try text("x", in: s, p) { m in m.base.size = 9 }; _ = try paste(c, 1..<1, other, g); let q = try s.textModel(other)
+    func use(_ m: TextModel, _ r: Range<Int>) -> String { if case .one(let k)? = s.styleUse(m, r) { return k.name }; return "none" }; check("the style comes along", use(q, 1..<6) == "Title" && use(q, 6..<9) == "none", use(q, 1..<6)); check("and looks the same", say(q, s).suffix(8) == say(model, s).suffix(8), "\(say(q, s))")
+    try c.pack(g.archive); let far = try text("Far", in: t, p2); _ = try paste(c, 3..<3, far, h); let w = try t.textModel(far); check("in another file: the look without the style", say(w, t).suffix(8) == say(model, s).suffix(8) && t.sharedStyles(.text).isEmpty, "\(say(w, t))") }
+
+  // Another file
+  try copy.pack(g.archive); let away = try text("Away ", in: t, p2) { m in m.base.size = 33 }; (st, end) = try paste(copy, 5..<5, away, h); m = try t.textModel(away); check("another file: each letter as it was", Array(say(m, t)[5...]) == Array(all[2...]) && end == 21, "\(say(m, t))"); try l.pack(g.archive); let there = try text("", in: t, p2) { m in m.replace(0..<0, with: "a\n", style: 0) }; _ = try paste(l, 2..<2, there, h); got = try marks(there, t); check("another file: the list", got == "- 1. a. 2.", got)
+
+  // The look of a layer onto letters
+  let blue = try text("Look", in: s, p) { m in m.base.size = 50; m.base.style = "Bold"; m.base.color = [0, 0, 1, 1] }, k = try s.look(copied: blue), to = try text("aaa bbb ccc", in: s, p) { m in try s.restyle(&m, 4..<7, .color(red)) }
+  _ = try edit(to, s) { m in try s.wear(k, &m, 1..<2, in: to) }; m = try s.textModel(to); check("onto the letters that are selected", say(m, s)[1] == "Bold 50 [0, 0, 100, 100] 0 -" && say(m, s)[0] == say(m, s)[2] && say(m, s)[0].hasPrefix("Regular 20"), "\(say(m, s))")
+  check("the letters around a place that look alike", m.alike(at: 5) == 4..<7 && m.alike(at: 0) == 0..<1, "\(m.alike(at: 5))"); st = try edit(to, s) { m in try s.wear(k, &m, 5..<5, in: to) }; m = try s.textModel(to); check("a caret stands for the letters around it that look alike", say(m, s)[4..<7].allSatisfy { $0 == "Bold 50 [0, 0, 100, 100] 0 -" } && say(m, s)[7].hasPrefix("Regular 20"), "\(say(m, s))")
+  before = s.doc.edits; st = try edit(to, s) { m in try s.wear(k, &m, 0..<11, in: to) }; m = try s.textModel(to); check("onto all of it", Set(say(m, s)) == ["Bold 50 [0, 0, 100, 100] 0 -"], "\(say(m, s))"); _ = s.revert(st, g.archive); check("undo of a look", s.doc.edits.count == before.count && before.allSatisfy { s.doc.edits[$0.key] == $0.value })
+  var box: Node!; _ = try s.recorded { box = try s.create("FRAME", name: "Box", in: p, frame: CGRect(x: 0, y: 0, width: 10, height: 10)) }; _ = try s.change([(box, [.fill([0, 1, 0])])]); let green = try s.look(copied: box); _ = try edit(to, s) { m in try s.wear(green, &m, 8..<11, in: to) }; m = try s.textModel(to); check("a frame gives letters its fill only", say(m, s)[9] == "Regular 20 [0, 100, 0, 100] 0 -", "\(say(m, s)[9])")
+
+  // Saved and opened again
+  let want = try [a, b, into, to].map { say(try s.textModel($0), s) }, marked = try marks(into, s); try s.export(from: g.archive, to: v); try t.export(from: h.archive, to: v2)
+  let e = try Engine(v), o = try e.scene.page(0); defer { e.stop() }; e.scene.shown = o; for (n, w) in Swift.zip([a, b, into, to], want) { guard let k = o.children.first(where: { $0.p.text == n.p.text }) else { check("opened again: \(n.p.text ?? "")", false); continue }; let q = say(try e.scene.textModel(k), e.scene); check("opened again: \((n.p.text ?? "").prefix(12))", q == w, "\(q)") }
+  if let k = o.children.first(where: { $0.p.text == into.p.text }) { let q = try marks(k, e.scene); check("opened again: the list", q == marked, q) }
+  let e2 = try Engine(v2), o2 = try e2.scene.page(0); defer { e2.stop() }; e2.scene.shown = o2; if let k = o2.children.first(where: { $0.p.text == "Away " + copy.text }) { let q = say(try e2.scene.textModel(k), e2.scene); check("the other file opened again", Array(q[5...]) == Array(all[2...]), "\(q)") } else { check("the other file opened again", false) }
+  // Styles from a library both files use, copied from a file that is closed by then
+  let kit = dir.appendingPathComponent("kit.fig"), one = dir.appendingPathComponent("one.fig"), two = dir.appendingPathComponent("two.fig"), out = dir.appendingPathComponent("two-out.fig"); defer { for x in [kit, one, two, out] { try? fm.removeItem(at: x) } }
+  try Blank.write(to: kit); do { let k = try Engine(kit), q = k.scene, page = try q.page(0); defer { k.stop() }; q.shown = page; let w = try text("Paper", in: q, page) { m in m.base.size = 30; m.base.style = "Bold"; m.base.color = [0, 0.5, 0, 1] }, l = try q.newStyle("Large", from: w, .text).1, c = try q.newStyle("Green", from: w, .fill).1
+    for (n, i) in [l.id, c.id].enumerated() { try PartsCheck(q).fromLibrary(i, "abc\(n)") }; try q.export(from: k.archive, to: one); try fm.copyItem(at: one, to: two); withExtendedLifetime(page) {} }
+  func letters() throws -> CopiedWords { let k = try Engine(one), q = k.scene, page = try q.page(0); defer { k.stop() }; q.shown = page; q.readyStyles(); let n = try text("Styled words", in: q, page) { m in m.base.size = 11 }; guard let l = q.sharedStyles(.text).first, let c = q.sharedStyles(.fill).first else { throw Refusal(message: "no styles") }
+    _ = try q.wear([n], .fill, c); _ = try edit(n, q) { m in try q.wear(&m, 0..<6, l) }; let w = try q.copied(0..<9, of: q.textModel(n), in: n); try w.pack(k.archive); return withExtendedLifetime(page) { w } }
+  func worn(_ m: TextModel, _ q: Scene, _ r: Range<Int>) -> String { let a = if case .one(let k)? = q.styleUse(m, r) { k.name + (k.isOwn ? " own" : "") } else { "-" }; return a }
+  let kept = try letters(); do { let k = try Engine(two), q = k.scene, page = try q.page(0); defer { k.stop() }; q.shown = page; q.readyStyles(); check("that file is gone", !kept.isFrom(q)); let n = try text("New ", in: q, page) { m in m.base.size = 14 }
+    _ = try edit(n, q) { m in _ = try q.paste(kept, into: &m, 4..<4, in: n, k.archive) }; let m = try q.textModel(n); check("the style of the library is the same one here", worn(m, q, 4..<10) == "Large" && worn(m, q, 10..<13) == "-", worn(m, q, 4..<10) + " " + worn(m, q, 10..<13)); check("and its look", say(m, q)[4].hasPrefix("Bold 30 [0, 50, 0, 100]") && say(m, q)[11].hasPrefix("Regular 11 [0, 50, 0, 100]") && say(m, q)[0].hasPrefix("Regular 14 [10, 10, 10, 100]"), "\(say(m, q))"); try q.export(from: k.archive, to: out); withExtendedLifetime(page) {} }
+  do { let k = try Engine(out), q = k.scene, page = try q.page(0); defer { k.stop() }; q.shown = page; q.readyStyles(); if let n = page.children.first(where: { $0.p.text == "New Styled wo" }) { let m = try q.textModel(n); check("opened again: still that style", worn(m, q, 4..<10) == "Large", worn(m, q, 4..<10)) } else { check("opened again: the text is there", false) }; withExtendedLifetime(page) {} }
+
+  // A picture as the fill of letters comes along, and undo takes it out of the file again
+  let im = CGContext(data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!; im.setFillColor(red: 1, green: 0, blue: 0, alpha: 1); im.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+  let png = NSMutableData(), to2 = CGImageDestinationCreateWithData(png, "public.png" as CFString, 1, nil)!; CGImageDestinationAddImage(to2, im.makeImage()!, nil); CGImageDestinationFinalize(to2); let photo = try Photo(png as Data, name: "Red"), pictured = try text("Picture", in: s, p)
+  _ = try s.fill([pictured], with: photo, .fills, at: 0, g.archive); let seen = try s.copied(0..<4, of: s.textModel(pictured), in: pictured); try seen.pack(g.archive); let had = Set(h.archive.added.keys), was = t.doc.edits, empty = try text("Empty", in: t, p2), was2 = t.doc.edits; (st, end) = try paste(seen, 5..<5, empty, h)
+  let more = Set(h.archive.added.keys).subtracting(had); check("the picture is in the other file", more.count == 1, "\(more)"); let few = try t.textModel(empty).raw.count; check("and only its letters show it", Set(empty.p.fills?.map(\.type) ?? []) == [0] && few == 1, "\(empty.p.fills?.map(\.type) ?? [])"); let forth = t.revert(st, h.archive); check("undo takes it out", Set(h.archive.added.keys) == had && t.doc.edits.count == was2.count && was2.allSatisfy { t.doc.edits[$0.key] == $0.value }); _ = t.revert(forth, h.archive); check("redo brings it back", Set(h.archive.added.keys).subtracting(had) == more); _ = was
+  print("wordcliptest: \(ok) checks passed, \(bad) failed"); return withExtendedLifetime((g, h, o, o2)) { bad == 0 } }

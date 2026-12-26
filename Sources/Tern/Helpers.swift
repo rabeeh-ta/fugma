@@ -42,6 +42,8 @@ final class Helpers: NSObject, NSMenuItemValidation {
     } catch let r as Refusal { editor.say(r) } catch { NSSound.beep() }
   }
   @objc func pasteLook() {
+    if open, let t = editor.texting, let g = editor.engine {     // onto letters
+      guard let k = Self.copied else { editor.say(Refusal("Copy the look of a layer first, with ⌥⌘C")); return }; if !k.isFrom(g.scene) { queue.sync {} }; t.wear(k); return }
     guard open, let g = editor.engine, !editor.picked.isEmpty else { NSSound.beep(); return }
     guard let k = Self.copied else { editor.say(Refusal("Copy the look of a layer first, with ⌥⌘C")); return }
     var no: [Refusal] = []; let l = editor.picked; if !k.isFrom(g.scene) { queue.sync {} }     // it may just be getting ready
@@ -126,6 +128,7 @@ final class Helpers: NSObject, NSMenuItemValidation {
     if let on = [#selector(flipPixelLook): editor.canvas.dots > 0, #selector(pixelsOnce): editor.canvas.dots == 1, #selector(pixelsTwice): editor.canvas.dots == 2][i.action ?? #selector(outlines)] { i.state = on ? .on : .off; return draws }
     if i.action == #selector(flipWiresHidden) { i.state = Prefs.wiresHidden ? .on : .off; return draws }; if i.action == #selector(flipWiresBoxes) { i.state = Prefs.wiresBoxes ? .on : .off; return draws }
     if i.action == #selector(exportPage) { return open }
+    if i.action == #selector(pasteLook), editor.texting != nil { return open && Self.copied != nil }
     return open && !editor.picked.isEmpty && (i.action != #selector(pasteLook) || Self.copied != nil) }
   /// Keys on the canvas, before the tools get them: O alone draws ellipses.
   func key(_ e: NSEvent) -> Bool {

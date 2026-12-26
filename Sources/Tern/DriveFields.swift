@@ -28,6 +28,13 @@ extension Driver {
         log += "\(good ? "   ok" : "FAIL") \(h): \(was.map { $0.map(Field.text) ?? "-" }) \(sum) \(now.map { $0.map(Field.text) ?? "-" })\n"; if !good { bad += 1 }
         if editor.revision != before { editor.undo.undo() }; settlePanel() }
       log += "mixed \(sum): \(names.count) fields, \(bad) failed\n"; return 0.5
+    case "letters":      // how the letters of the text look, stretch by stretch
+      guard let g = editor.engine, let m = editor.texting?.model ?? editor.canvas.selected.flatMap({ n in try? g.sync { try g.scene.textModel(n) } }) else { log += "NOT FOUND a text\n"; return 0.05 }
+      var out: [String] = [], i = 0; while i < m.chars.count { var j = i; while j < m.chars.count, m.ids[j] == m.ids[i] { j += 1 }; let k = m.style(m.ids[i]), c = m.color(k).map { Field.text(Double($0)) }.joined(separator: " ")
+        let named = g.sync { if case .one(let s)? = g.scene.styleUse(m, i..<j) { return " style " + s.name }; return "" }; out.append("\(String(String.UnicodeScalarView(m.chars[i..<j])).debugDescription) \(k.style) \(Field.text(Double(k.size))) \(c)\(g.scene.goal(of: k) == nil ? "" : " link")\(named)"); i = j }
+      log += "   letters: \(out.joined(separator: " | ")); lists \(m.marks)\n"; return 0.05
+    case "pick":         // pick 3 9 : these letters while typing
+      if w.count > 2, let a = Int(w[1]), let b = Int(w[2]) { editor.texting?.choose(a..<b) }; return 0.1
     default: return nil }
   }
 }

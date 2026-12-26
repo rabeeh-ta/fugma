@@ -34,5 +34,5 @@ extension Editor {
       Toast.show("Can't be edited here and stays as it is: \(names)\(more > 0 ? " and \(more) more" : "")", .info, in: root) }
     t.begin(at: p); return true }
   /// Writes them as one change.
-  func changeTexts(_ l: [(node: Node, model: TextModel)]) { act(on: l.map(\.node)) { g in (try g.scene.changeTexts(l), nil) } }
+  func changeTexts(_ l: [(node: Node, model: TextModel)], along: [Step] = []) { act(on: l.map(\.node)) { g in (along.isEmpty ? try g.scene.changeTexts(l) : try g.scene.recorded { g.scene.take(along); _ = try g.scene.changeTexts(l) }, nil) } }
 }

@@ -4,10 +4,12 @@ import FigCodec
 /// Typing on the canvas. Lies over the canvas while a text layer is edited and draws that layer itself, so letters appear at once.
 /// The file changes once, when typing ends: one editing session is one undo step.
 final class TextEditing: NSView, NSTextInputClient {
-  private struct Moment { let model: TextModel, from: Int, to: Int, mates: [Mate], reworded: Bool }
+  private struct Moment { let model: TextModel, from: Int, to: Int, mates: [Mate], reworded: Bool, arrived: [Step] }
   /// Other texts that get the same words, see `ManyTexts`, and whether anything was typed.
   var mates: [Mate]; private(set) var reworded = false
-  private var moment: Moment { Moment(model: model, from: from, to: to, mates: mates, reworded: reworded) }
+  /// What came into the file with pasted letters, such as a picture they are filled with. The change that is written in the end undoes it too.
+  var arrived: [Step] = [] { didSet { for s in arrived where !brought.contains(where: { $0 === s }) { brought.append(s) } } }; private var brought: [Step] = []
+  private var moment: Moment { Moment(model: model, from: from, to: to, mates: mates, reworded: reworded, arrived: arrived) }
   let editor: Editor, node: Node?, parent: Node
   private(set) var model: TextModel
   let first: TextModel; private let base: CGAffineTransform, size0: CGSize
@@ -49,9 +51,11 @@ final class TextEditing: NSView, NSTextInputClient {
     guard !over else { return }; over = true; spelling?.stop(); card?.close(); marked = nil; blink?.invalidate(); inputContext?.discardMarkedText()
     let e = editor, c = e.canvas; e.lastAlignment = model.alignH; e.texting = nil; Field.returnFocus = c; if window?.firstResponder === self || !(window?.firstResponder is NSText) { window?.makeFirstResponder(c) }
     live?.stop(); e.engine?.sync { e.engine?.painter.hiding = nil }; c.texting = false; needsDisplay = true
-    if !mates.isEmpty { let l = results; if l.isEmpty { c.invalidate(node.map(e.area) ?? .null); e.fill(c.selected) } else { e.changeTexts(l) } }
-    else if let n = node { if model.same(as: first) { c.invalidate(e.area(n)); if c.selected === n { e.fill(n) } } else { let m = model; e.changeText(n) { try $0.write(n, m) } } }
-    else if model.chars.contains(where: { !$0.properties.isWhitespace }) { let o = placed(CGPoint.zero); if model.base.color != first.base.color { TextPanel.inked = true }; e.addText(model, in: parent, at: o.applying(parent.p.type == "CANVAS" ? .identity : parent.toPage.inverted()), from: pressed) } else { e.fill(c.selected) }
+    // Of what was pasted and undone again nothing stays in the file.
+    let came = arrived; if let g = e.engine { g.sync { for s in brought.reversed() where !came.contains(where: { $0 === s }) { _ = g.scene.revert(s, g.archive) } } }
+    if !mates.isEmpty { let l = results; if l.isEmpty { c.invalidate(node.map(e.area) ?? .null); e.fill(c.selected) } else { e.changeTexts(l, along: came) } }
+    else if let n = node { if model.same(as: first) { c.invalidate(e.area(n)); if c.selected === n { e.fill(n) } } else { let m = model; e.changeText(n) { $0.take(came); try $0.write(n, m) } } }
+    else if model.chars.contains(where: { !$0.properties.isWhitespace }) { let o = placed(CGPoint.zero); if model.base.color != first.base.color { TextPanel.inked = true }; e.addText(model, in: parent, at: o.applying(parent.p.type == "CANVAS" ? .identity : parent.toPage.inverted()), from: pressed, along: came) } else { e.fill(c.selected) }
     e.safety.changed(e); e.hands.limits.update()
     // The drawn letters stay until the canvas has caught up, so nothing flickers.
     if c.idle { removeFromSuperview() } else { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.removeFromSuperview() } }
@@ -116,7 +120,7 @@ final class TextEditing: NSView, NSTextInputClient {
     note(kind); let id = model.ids.isEmpty ? 0 : !r.isEmpty ? model.ids[r.lowerBound] : model.ids[max(0, r.lowerBound - 1)], n = model.chars.count
     model.replace(r, with: s, style: id); reworded = true; arrange(); let end = r.upperBound + model.chars.count - n; from = end; to = end; goal = nil; moved()
   }
-  private func go(_ m: Moment) { fresh = nil; model = m.model; mates = m.mates; reworded = m.reworded; from = m.from; to = m.to; marked = nil; lastKind = ""; arrange(); moved() }
+  private func go(_ m: Moment) { fresh = nil; model = m.model; mates = m.mates; reworded = m.reworded; arrived = m.arrived; from = m.from; to = m.to; marked = nil; lastKind = ""; arrange(); moved() }
   /// Several changes that are one step back.
   func keep(steps n: Int) { if past.count > n { past.removeLast(past.count - n) }; lastKind = "" }
   var canGoBack: Bool { !past.isEmpty }; var canGoForward: Bool { !future.isEmpty }
@@ -186,9 +190,9 @@ final class TextEditing: NSView, NSTextInputClient {
   }
   override func selectAll(_ x: Any?) { from = 0; to = model.chars.count; moved() }
   /// The test driver has its own, so it never replaces what the user copied.
-  private static let board = ProcessInfo.processInfo.environment["TERN_DRIVE"] == nil ? NSPasteboard.general : NSPasteboard(name: .init("tern.test"))
+  static let board = ProcessInfo.processInfo.environment["TERN_DRIVE"] == nil ? NSPasteboard.general : NSPasteboard(name: .init("tern.test"))
   private var picked: String { var s = String.UnicodeScalarView(); s.append(contentsOf: model.chars[selection]); return String(s) }
-  @objc func copy(_ x: Any?) { guard !selection.isEmpty else { return }; Self.board.clearContents(); Self.board.setString(picked, forType: .string) }
+  @objc func copy(_ x: Any?) { guard !selection.isEmpty else { return }; Self.board.clearContents(); Self.board.setString(picked, forType: .string); keepLook() }
   @objc func cut(_ x: Any?) { guard !selection.isEmpty else { return }; copy(x); put("", in: selection, "") }
   @objc func paste(_ x: Any?) {
     // A picture or layers can't stand between letters: typing ends, and they land as always.
@@ -198,7 +202,8 @@ final class TextEditing: NSView, NSTextInputClient {
       let to = s.trimmingCharacters(in: .whitespacesAndNewlines); if !selection.isEmpty { change(.link(.web(to))); return }
       // The same address once more turns the one just pasted into a link.
       if let r = fresh, r.upperBound == self.to, r.upperBound <= model.chars.count, String(String.UnicodeScalarView(model.chars[r])) == to { from = r.lowerBound; self.to = r.upperBound; change(.link(.web(to))); from = self.to; moved(); return }
-      let a = self.to; put(to, in: selection, ""); fresh = a..<self.to; return }
+      let a = self.to; if !pasteWords() { put(to, in: selection, "") }; fresh = a..<self.to; return }
+    if x as? NSString != "plain", pasteWords() { return }
     let t = s.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").replacingOccurrences(of: "\u{2028}", with: "\n").replacingOccurrences(of: "\u{2029}", with: "\n")
     put(String(String.UnicodeScalarView(t.unicodeScalars.filter { $0 == "\n" || $0 == "\t" || $0.value >= 32 && $0.value != 127 })), in: selection, "")
   }
@@ -294,6 +299,10 @@ final class TextEditing: NSView, NSTextInputClient {
 extension TextChange { /// For whole paragraphs: with only a caret it is about the one the caret is in.
   var isParagraph: Bool { switch self { case .list, .listFrom, .indent, .side: return true; default: return false } } }
 extension TextEditing {
+  /// Other letters in the text, as one step back. `f` says where the caret goes and what came into the file. False when it couldn't be done.
+  func exchange(_ f: (Scene, inout TextModel) throws -> (end: Int, came: Step?)) -> Bool {
+    guard let g = editor.engine else { return false }; var m = model; guard let q = try? g.sync({ try f(g.scene, &m) }) else { return false }
+    note(""); marked = nil; model = m; if let s = q.came { arrived.append(s) }; from = q.end; to = q.end; goal = nil; reworded = true; arrange(); moved(); return true }
   /// Any other change to the text or the selected letters, as one step back.
   func alter(_ f: (Scene, inout TextModel, Range<Int>?) throws -> Void) {
     guard let g = editor.engine else { return }; note(""); var m = model
@@ -343,9 +352,9 @@ extension Editor {
     for g in groups { g.isHidden = g !== extra }
     inspector.clear(); clearPanel(); put(TextPanel(self, nil, m)); t.begin(at: nil)
   }
-  func addText(_ m: TextModel, in parent: Node, at o: CGPoint, from p: CGPoint? = nil) {
+  func addText(_ m: TextModel, in parent: Node, at o: CGPoint, from p: CGPoint? = nil, along: [Step] = []) {
     TextPanel.lastStyle = m.base
-    land(in: parent, at: p) { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.createText(m, in: parent, at: o) }; return (s, [n]) }
+    land(in: parent, at: p) { g in var n: Node!; let s = try g.scene.recorded { g.scene.take(along); n = try g.scene.createText(m, in: parent, at: o) }; return (s, [n]) }
   }
   /// One change to a text layer, as one undo step.
   func changeText(_ n: Node, _ f: (Scene) throws -> Void) {
