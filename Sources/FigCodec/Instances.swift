@@ -88,7 +88,9 @@ extension Scene {
   /// Sets or removes fields for one path. A path can have a second entry that belongs to a nested copy; the same field there would win, so it goes.
   func set(_ list: inout [Change], _ path: [GUID], _ ch: [String: Data?]) throws {
     let at = list.indices.filter { list[$0].path == path }, main = try at.first { try fields("NodeChange", list[$0].data)["overrideLevel"] == nil }, ch = try ch.keys.contains(where: Self.maps.contains) ? lean(ch, main.map { try fields("NodeChange", list[$0].data) } ?? [:]) : ch, some = ch.filter { $0.value != nil }
-    for k in at { let has = Set(try parts("NodeChange", list[k].data).map(\.name)); if k == main || !has.isDisjoint(with: ch.keys) { list[k].data = try rewrite("NodeChange", list[k].data, k == main ? ch : ch.mapValues { _ in nil as Data? }) } }
+    // Links go from a second entry in both lists, also where only the newer one is written.
+    let gone = Set(ch.keys).union(ch.keys.contains(where: Self.maps.contains) ? Self.maps : [])
+    for k in at { let has = Set(try parts("NodeChange", list[k].data).map(\.name)); if k == main { list[k].data = try rewrite("NodeChange", list[k].data, ch) } else if !has.isDisjoint(with: gone) { list[k].data = try rewrite("NodeChange", list[k].data, Dictionary(uniqueKeysWithValues: has.intersection(gone).map { ($0, nil as Data?) })) } }
     if main == nil, !some.isEmpty { list.append(Change(path: path, data: try rewrite("NodeChange", Data([0]), some.merging(["guidPath": try pathField(path)]) { $1 }))) }
     // An entry that says nothing any more goes too.
     for k in at.reversed() where try parts("NodeChange", list[k].data).allSatisfy({ ["guidPath", "overrideLevel"].contains($0.name) }) { list.remove(at: k) }
@@ -137,7 +139,7 @@ extension Scene {
     func vars(_ d: Data?) -> [GUID]? { let l = try? items("Paint", d).map { d in try read(d) { try self.paint(&$0) }.colorVar }; guard let l, !l.isEmpty, !l.contains(nil) else { return nil }; return l.compactMap { $0 } }
     for k in ["fillPaints", "strokePaints"] { if let v = f[k], let a = vars(v), a == vars(out[k]) { out[k] = v } }
     let round = f.keys.filter { $0 == "cornerRadius" || $0.hasPrefix("rectangle") }
-    if let r = f["rectangleCornerRadiiIndependent"], out["rectangleCornerRadiiIndependent"] == r || !out.keys.contains(where: { $0 == "cornerRadius" || $0.hasPrefix("rectangle") }) { for k in round { out[k] = f[k] } }
+    if let r = f["rectangleCornerRadiiIndependent"], out["rectangleCornerRadiiIndependent"] == r || !out.keys.contains(where: { $0 == "cornerRadius" || $0.hasPrefix("rectangle") }) { for k in round where ties[k] == nil { out[k] = f[k] } }     // corners it says itself are those that are drawn
     for k in ["fillPaints", "strokePaints", "frameMaskDisabled"] where out[k] == nil { out[k] = f[k] }
     if doc.edits[s] == nil { for k in ["fillGeometry", "strokeGeometry"] { if let g = f[k] { out[k] = g } } }
     return out

@@ -103,10 +103,14 @@ public struct PartsCheck {
     return (try? s.fields(i, ["fillPaints", "strokePaints", "effects", "styleIdForText", "styleIdForFill", "variableConsumptionMap", "symbolData"])).map { d in d.keys.sorted().flatMap { all(d[$0]!) } } ?? [] }
   /// The numbers that follow a variable as the panel for developers and agents hear of them.
   public func inspected(_ n: Node) -> [String] { ((((try? s.shown(n, ["variableConsumptionMap"])) ?? [:])["variableConsumptionMap"] as? [String: Any])?["entries"] as? [[String: Any]] ?? []).filter { $0["variableData"] != nil }.compactMap { $0["variableField"] as? String }.sorted() }
+  /// For tests: what an instance says about layers inside it stands in entries of a second level, as real files have it after an instance was taken into a component.
+  public func leveled(_ n: Node) throws -> Step { try s.recorded { s.note(n, s.recorder!); try s.relist(n.index) { a, _ in let own = try s.component(of: n).map(s.selves) ?? []; for i in a.indices where !own.contains(a[i].path) { a[i].data = try s.rewrite("NodeChange", a[i].data, ["overrideLevel": encoded(1)]) } } } }
   /// Writes another number of the format into a file: what is written about links goes by it.
   public static func format(_ u: URL, _ v: UInt32) throws {
     let a = try Archive(u); try Bundled.zip(a.entries.keys.sorted().compactMap { k in try a.read(k).map { d in var d = d; if k == "canvas.fig" { for n in 0..<4 { d[8 + n] = UInt8(truncatingIfNeeded: v >> (8 * UInt32(n))) } }; return (k, d) } }).write(to: u, options: .atomic) }
   public var formatNumber: UInt32 { s.doc.version }
+  /// The lists in what an instance says about layers inside it.
+  public func lists(inside n: Node) -> [String] { let own = (try? s.component(of: n).map(s.selves)) ?? nil ?? [], l = ((try? s.overrides(s.own(n.index))) ?? []).filter { !own.contains($0.path) }.flatMap { ((try? s.fields("NodeChange", $0.data)) ?? [:]).keys }; return Scene.maps.filter(l.contains) }
   /// Which of the two lists of links a record has, and what it says about itself.
   public func lists(_ n: Node) -> [String] { let f = (try? s.own(n.index)) ?? [:], g = (try? s.component(of: n).map { try s.saidLinks(f, $0) }) ?? nil; return Scene.maps.flatMap { m in [f[m] == nil ? nil : m, g?[m] == nil ? nil : "own " + m].compactMap { $0 } } }
   /// How many collections a record names a mode for, or none.

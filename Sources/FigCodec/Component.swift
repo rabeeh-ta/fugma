@@ -285,10 +285,15 @@ extension Scene {
         if r["symbolData"] == nil { return try whole(c.index, up) }
         let first = try load(c.index).symbol.flatMap { byGUID[$0] }, me = [try key(now)]
         if let first, first != now { let names = try selves(first); mine.removeAll { names.contains($0.path) } }
-        for e in over where e.path == way { for (k, v) in try moved(fields("NodeChange", e.data)) { switch k { case "guidPath", "overrideLevel", "overriddenSymbolID", "visible", "size", "transform", "name": break
+        // What the copy around it said about links is its own change from now on, on top of what it said itself. Both lists go there: the newer one stands among `placed` for the properties in it, which end with that copy.
+        func lay(_ path: [GUID], _ f: [String: Data], own: Bool) throws {
+          var ch = f.filter { !["guidPath", "overrideLevel"].contains($0.key) }
+          if Self.maps.contains(where: { f[$0] != nil }) { let had = try both(mine.filter { $0.path == path }.reduce(into: [:]) { o, e in for (n, v) in try fields("NodeChange", e.data) { o[n] = v } }), new = try both(f); for m in Self.maps { ch[m] = try inForce(had[m], new[m], own || m == Self.maps[0] ? nil : new[m], bare: true) } }
+          if !ch.isEmpty { try set(&mine, path, ch.mapValues { .some($0) }) } }
+        for e in over where e.path == way { let all = try moved(fields("NodeChange", e.data)); try lay(me, all.filter { Self.maps.contains($0.key) }, own: true); for (k, v) in all where !Self.maps.contains(k) { switch k { case "guidPath", "overrideLevel", "overriddenSymbolID", "visible", "size", "transform", "name": break
           case "componentPropAssignments": for a in try items("ComponentPropAssignment", v) { if let g = try fields("ComponentPropAssignment", a)["defID"].map({ try read($0) { try $0.guid() } }) { r[k] = try replacing(r[k], g, with: a) } }
           default: if Self.placed.contains(k) { r[k] = try grow([k: v], by: c.grown * inner)[k] } else { try set(&mine, me, [k: v]) } } } }
-        for e in over where e.path.count > 1 && e.path[0] == way[0] { try set(&mine, Array(e.path.dropFirst()), try moved(fields("NodeChange", e.data)).filter { !["guidPath", "overrideLevel"].contains($0.key) }.mapValues { .some($0) }) }
+        for e in over where e.path.count > 1 && e.path[0] == way[0] { try lay(Array(e.path.dropFirst()), moved(fields("NodeChange", e.data)), own: false) }
         for e in drawn where e.path.count > 1 && e.path[0] == way[0] { try set(&my, Array(e.path.dropFirst()), try fields("NodeChange", e.data).filter { $0.key != "guidPath" }.mapValues { .some($0) }) }
         var sd = try with(r["symbolData"], mine); sd = try rewrite("SymbolData", sd, ["symbolID": encoded(guid: guid(of: now))]); r["symbolData"] = sd; r["derivedSymbolData"] = my.isEmpty ? nil : encoded(list: my.map(\.data))
         r = try dressed(r, as: now, new: first != now); r["overrideKey"] = nil; r["componentPropRefs"] = nil; r["parameterConsumptionMap"] = try unowned(r["parameterConsumptionMap"])
