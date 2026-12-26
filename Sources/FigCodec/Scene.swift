@@ -807,7 +807,7 @@ public final class Scene {
       let ids = kids[sid] ?? []; node.hasChildren = !ids.isEmpty
       if !ids.isEmpty { scope.loose = loose; scope.stands = now; var below = inner + [scope]; if loose { for k in below.indices { below[k].loose = true } } else if let b = p.size, drawnAt.map({ abs($0.width - b.width) + abs($0.height - b.height) < 0.5 }) ?? true { for k in below.indices { below[k].loose = false } }; let all = below, around = way; node.loader = (ids.count, { [weak self, weak stage] k in guard let self else { throw FigError.truncated }; return try self.modes.within(around) { try self.build(counted: ids[k], all, depth + 1, stage) } })
         // Figma works nothing out for layers nobody sees, such as an icon that is switched off. When one is shown, what is in it has to fit the size it has here.
-        if own.derived?.entries.isEmpty ?? true, now == nil, !loose, let a = sym.size, let b = p.size, a.width > 0, a.height > 0, abs(a.width * inside - b.width) + abs(a.height * inside - b.height) > 0.5, let plain = node.loader {
+        if own.derived?.entries.isEmpty ?? true, now == nil, !loose, let a = sym.size, let b = p.size, a.width > 0 || a.height > 0, abs(a.width * inside - b.width) + abs(a.height * inside - b.height) > 0.5, let plain = node.loader {
           var made: [Node]?; let from = CGSize(width: a.width * inside, height: a.height * inside)
           node.loader = (plain.count, { [weak self, weak node] k in guard let self else { throw FigError.truncated }
             if made == nil { let l = try (0..<plain.count).map(plain.make); made = node.map { self.fit(bare: l, in: $0, from: from, to: b, inside) } ?? l }; return made![k] }) } }
