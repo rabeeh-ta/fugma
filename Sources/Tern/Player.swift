@@ -403,7 +403,7 @@ final class Player: NSView {
       case .close: guard closeOver() else { continue }
       case .back: goBack()
       case .scroll: guard isUpToDate() else { return wait(i) }; guard let t = a.target else { continue }; let v = visit(l, here, places); guard reveal(t, a) else { continue }; if let v { visits.append(v) }
-      case .url(let u): guard let x = URL(string: u), ["http", "https", "mailto"].contains(x.scheme?.lowercased() ?? "") else { continue }; story += "link \(u)\n"; DispatchQueue.main.async { if Prefs.mayLeave(to: x), !Driver.hidden { NSWorkspace.shared.open(x) } } }
+      case .url(let u): guard let x = URL(string: u), ["http", "https", "mailto"].contains(x.scheme?.lowercased() ?? "") else { continue }; story += "link \(u)\n"; DispatchQueue.main.async { guard Prefs.mayLeave(to: x) else { return }; if Driver.hidden { Driver.opened.append(x.absoluteString) } else { NSWorkspace.shared.open(x) } } }
       did = true
       if i + 1 < list.endIndex, moves(a) { let turn = moving, rest = list[(i + 1)...]
         queued.removeAll { !$0.isValid }; queued.append(Timer.scheduledTimer(withTimeInterval: min(a.time, 10), repeats: false) { [weak self] _ in
