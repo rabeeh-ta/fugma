@@ -41,4 +41,17 @@ func thinTest(_ dir: URL) throws -> Bool {
   try b.whole("a component, 0 high") { try s.change([(main, [.resize(CGSize(width: 100, height: 0))])]) }; let q = p.children.first { $0.index == copy.index }!; check("its instance follows", z(q) == CGSize(width: 100, height: 0) && sound(q), "\(z(q))"); draw(); try b.saved("a component, 0 high")
   // The proportions of a layer are kept in the file, so they are there when it grows again.
   let kept = try b.box("Kept", 80, 40, x: 0, y: 520); _ = try s.change([(kept, [.look(.locked(true))])]); _ = try s.change([(kept, [.resize(CGSize(width: 0, height: 40))])]); check("in proportion", z(kept) == .zero, "\(z(kept))"); _ = try s.change([(kept, [.resize(CGSize(width: 80, height: 0))])]); check("and back", z(kept) == CGSize(width: 80, height: 40), "\(z(kept))")
+  try spills(b)
   return b.end("thintest") }
+
+/// A gradient or grain in something without any area stays there: nothing around it changes.
+private func spills(_ b: LayoutBench) throws {
+  let s = b.s, p = b.p, g = b.g, area = CGRect(x: 880, y: 0, width: 160, height: 160)
+  func ink() -> [UInt8] { var d = [UInt8](repeating: 0, count: 160 * 160 * 4); if let i = g.painter.render(p, area, scale: 1) { d.withUnsafeMutableBytes { q in CGContext(data: q.baseAddress, width: 160, height: 160, bitsPerComponent: 8, bytesPerRow: 640, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.draw(i, in: CGRect(x: 0, y: 0, width: 160, height: 160)) } }; return d }
+  let empty = ink()
+  func strays() -> Int { let now = ink(); var n = 0; for y in 0..<160 { for x in 0..<160 where abs(x - 80) > 24 { let i = (y * 160 + x) * 4; for k in 0..<3 where abs(Int(now[i + k]) - Int(empty[i + k])) > 6 { n += 1; break } } }; return n }
+  let way = CGMutablePath(); way.move(to: CGPoint(x: 960, y: 40)); way.addLine(to: CGPoint(x: 960, y: 120)); way.closeSubpath(); var shape = Shape(); shape.net = Network(way); let post = try s.create(Settled(shape), in: p), slim = try b.box("Slim", 40, 80, x: 960, y: 40); _ = try s.change([(slim, [.resize(CGSize(width: 0, height: 80))])])
+  for n in [post, slim] { let type = n.p.type ?? ""
+    for (k, w) in ["a plain color", "linear", "radial", "angular", "diamond"].enumerated() { let st = try s.change([(n, [.paint(.fills, .add), .paint(.fills, .kind(0, k))])]), out = strays(); b.check("\(w) in \(type) 0 wide", out == 0, "\(out) pixels around it"); _ = s.revert(st, g.archive) }
+    for t in EffectChange.order { let st = try s.change([(n, [.paint(.fills, .add), .effect(.add(t))])]), out = strays(); b.check("\(EffectChange.names[t] ?? "") on \(type) 0 wide", out == 0, "\(out) pixels around it"); _ = s.revert(st, g.archive) } }
+}

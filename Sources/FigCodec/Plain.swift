@@ -57,7 +57,10 @@ extension Painter {
   func paintable(_ c: CGContext) -> CGRect { let s = c.boundingBoxOfClipPath; if s.isEmpty { return .null }; let r = s.applying(c.ctm); return CGRect(x: (r.minX + 1e-6).rounded(.down), y: (r.minY + 1e-6).rounded(.down), width: 0, height: 0).union(CGRect(x: (r.maxX - 1e-6).rounded(.up), y: (r.maxY - 1e-6).rounded(.up), width: 0, height: 0)) }
 
   /// Clips to an outline, unless it cuts nothing off. Without a rule the outline is a plain rectangle. The caller saves and restores the canvas, and `plain`.
+  /// Whether a path has no area at all, like the fill of a layer that is 0 wide. Clipping to one leaves everything open, and a gradient would run over all that is around it.
+  static func isFlat(_ s: CGPath) -> Bool { let b = s.boundingBoxOfPath; return b.isNull || b.width <= 0 || b.height <= 0 }
   func clip(_ c: CGContext, _ s: CGPath, _ rule: CGPathFillRule?) {
+    if Self.isFlat(s) { c.clip(to: .zero); return }
     if isPlain(c) {
       let m = c.ctm, b = s.boundingBoxOfPath.applying(m)
       if b.width * b.height > 4000, let r = inside(s, c) { if r.insetBy(dx: -1e-6, dy: -1e-6).contains(paintable(c)) { return }; plain!.open = plain!.open.intersection(r) } else { plain!.open = .null }

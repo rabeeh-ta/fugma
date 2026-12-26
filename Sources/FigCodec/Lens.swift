@@ -65,7 +65,7 @@ extension Painter {
       // Rows run down, device coordinates up.
       let dx = (ma * v.y + mc * v.z) * k, dy = -(mb * v.y + md * v.z) * k, px = Float(x) + off, py = Float(y) + off, o = row + x * 4
       let al = pick(px + dx, py + dy, 3); o[3] = UInt8(al); o[1] = UInt8(min(pick(px + dx, py + dy, 1), al)); o[2] = UInt8(min(pick(px + dx * (1 + part), py + dy * (1 + part), 2), al)); o[0] = UInt8(min(pick(px + dx * (1 - part), py + dy * (1 - part), 0), al)) } }
-    guard let im = to.makeImage() else { return }; c.saveGState(); defer { c.restoreGState() }; c.addPath(s); c.clip(using: rule(n)); onDevice(c) { c.draw(im, in: r) }
+    guard let im = to.makeImage(), !Self.isFlat(s) else { return }; c.saveGState(); defer { c.restoreGState() }; c.addPath(s); c.clip(using: rule(n)); onDevice(c) { c.draw(im, in: r) }
   }
   /// Light along the edges of glass.
   func shine(_ n: Node, _ c: CGContext, _ e: Effect, _ px: CGFloat) {
@@ -74,7 +74,7 @@ extension Painter {
     let t = x.angle * .pi / 180, lx = Float(cos(t)), ly = Float(-sin(t)), most = Float(min(max(x.light, 0), 1)) * 1.4, w = Int(r.width), wideF = Float(wide)
     for y in 0..<Int(r.height) { let row = (b + y * to.bytesPerRow).assumingMemoryBound(to: UInt32.self); for i in 0..<w { let v = rim.at(i, y); guard v.x < wideF else { continue }
       let to = -(v.y * lx + v.z * ly), lit = to > 0 ? to : -to * Float(Lens.opposite), a = UInt32(max(min(lit * most, 1), 0) * min((wideF - v.x) * 2, 1) * 255); row[i] = a << 24 | a << 16 | a << 8 | a } }
-    guard let im = to.makeImage() else { return }; c.saveGState(); defer { c.restoreGState() }; let open = plain; defer { plain = open }; plain = nil; c.addPath(s); c.clip(using: rule(n)); onDevice(c) { c.draw(im, in: r) }
+    guard let im = to.makeImage(), !Self.isFlat(s) else { return }; c.saveGState(); defer { c.restoreGState() }; let open = plain; defer { plain = open }; plain = nil; c.addPath(s); c.clip(using: rule(n)); onDevice(c) { c.draw(im, in: r) }
   }
 
   // MARK: Texture

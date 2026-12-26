@@ -115,7 +115,7 @@ extension Painter {
     }
     guard let (im, r) = all ? shared(n, "behind\(sigma)", l, root.stamp, r, make) : make().map({ ($0, r) }) else { return }
     c.saveGState()
-    c.addPath(s); c.clip(using: rule(n)); c.concatenate(grid.inverted().concatenating(base).concatenating(c.ctm.inverted()))
+    if Self.isFlat(s) { c.clip(to: .zero) } else { c.addPath(s); c.clip(using: rule(n)) }; c.concatenate(grid.inverted().concatenating(base).concatenating(c.ctm.inverted()))
     if near { c.interpolationQuality = .none; c.draw(im, in: r) } else { enlarge(c, im, r) }; c.restoreGState()
     if let glass { let onto = grid.inverted().concatenating(base); bend(n, c, glass, s, px) { t in t.concatenate(onto); if near { t.interpolationQuality = .none; t.draw(im, in: r) } else { self.enlarge(t, im, r) } } }
   }

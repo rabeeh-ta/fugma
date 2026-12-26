@@ -43,7 +43,7 @@ extension Painter {
     if within == nil, n.p.type == "TEXT" || n.p.type == "TEXT_PATH" { return noise(text: n, c, e, px) }
     guard let x = e.extra, let s = within ?? shape(n), x.density > 0 else { return }
     let gx = max(x.grain.x, 0.1), gy = max(x.grain.y, 0.1), cell = min(gx, gy) * px, many = x.noise == 0
-    c.saveGState(); let open = plain; defer { c.restoreGState(); plain = open }; plain = nil; c.addPath(s); c.clip(using: rule(n))
+    c.saveGState(); let open = plain; defer { c.restoreGState(); plain = open }; plain = nil; clip(c, s, rule(n))
     if max(gx, gy) * px < 0.6 {   // finer than the screen: what is left is an even tint
       let all = c.boundingBoxOfClipPath, share = many ? Grain.faded(x.density) : Grain.share(x.density); if many { tint(c, [0.06, 0.06, 0.06, 1], x.opacity * share, all) } else { tint(c, e.color, x.noise == 2 ? min(share / max(1 - share * x.second[3], 0.001), 1) : share, all) }     // the second colour lies beside the first, not over it
       if x.noise == 2 { tint(c, x.second, share, all) }
