@@ -178,6 +178,7 @@ final class TextEditing: NSView, NSTextInputClient {
   override func keyDown(with e: NSEvent) { if deeper(e) || nudged(e) { return }; if e.keyCode == 36, e.modifierFlags.contains(.command) { finish() } else { NSCursor.setHiddenUntilMouseMoves(true); interpretKeyEvents([e]) } }
   override func performKeyEquivalent(with e: NSEvent) -> Bool {
     if nudged(e) { return true }
+    if window?.firstResponder === self, e.keyCode == 30, e.modifierFlags.intersection([.command, .option, .control, .shift]) == .control { if model.list(selection) != 0 { change(.indent(1)) }; return true }
     let f = e.modifierFlags.intersection([.command, .option, .control, .shift]); if window?.firstResponder === self, f.contains(.option), !f.contains(.command), !f.contains(.control) { keyDown(with: e); return true }     // accents
     if window?.firstResponder === self, f == [.command, .shift], shortcut(e) { return true }
     guard window?.firstResponder === self, e.modifierFlags.intersection([.command, .option, .control, .shift]) == .command else { return super.performKeyEquivalent(with: e) }
@@ -299,7 +300,7 @@ final class TextEditing: NSView, NSTextInputClient {
 }
 
 extension TextChange { /// For whole paragraphs: with only a caret it is about the one the caret is in.
-  var isParagraph: Bool { switch self { case .list, .listFrom, .indent, .side: return true; default: return false } } }
+  var isParagraph: Bool { switch self { case .list, .listFrom, .bare, .indent, .side: return true; default: return false } } }
 extension TextEditing {
   /// Other letters in the text, as one step back. `f` says where the caret goes and what came into the file. False when it couldn't be done.
   func exchange(_ f: (Scene, inout TextModel) throws -> (end: Int, came: Step?)) -> Bool {
@@ -316,8 +317,8 @@ extension TextEditing {
     switch e.keyCode { case 7: toggle(2); case 26: list(1); case 28: list(2); case 9: paste("plain" as NSString); case 32: editor.linkBox(); default: return false }; return true }   // X, 7, 8, V and U
   /// Return on an empty item, or Backspace before its first letter, ends the list there.
   private func leaveList(anywhere: Bool) -> Bool {
-    guard selection.isEmpty, model.list(selection) != 0 else { return false }; let p = around(to, 3)
-    guard anywhere ? p.isEmpty : to == p.lowerBound else { return false }; change(anywhere ? .indent(-1) : .list(0)); return true }
+    guard selection.isEmpty else { return false }; let p = around(to, 3), list = model.list(selection) != 0; guard list || !anywhere && model.level(selection) > 0 else { return false }
+    guard anywhere ? p.isEmpty : to == p.lowerBound else { return false }; change(anywhere || !list ? .indent(-1) : .bare); return true }
   /// "- ", "1. " or "1) " at the start of a paragraph begins a list, and so does the dot of Option 8 alone. A numbered one starts with the number that was typed.
   /// One undo step, which gives back what was typed.
   private func startList(_ t: String) -> Bool {

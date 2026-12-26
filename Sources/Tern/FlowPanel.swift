@@ -64,9 +64,13 @@ final class FlowPanel {
 
   /// A number of all the layers. Where they differ it says "Mixed", and a sum such as +10 goes for each of them.
   func number(_ icon: String, _ help: String, low: Double = 0, _ codes: [Int] = [], of get: @escaping (Node) -> CGFloat, _ change: @escaping (CGFloat) -> FlowChange) -> Field {
-    let f = Field(icon: icon, range: low...100_000, help: help); f.codes = codes; if let v = shared({ num(get($0)) }) { f.value = v } else { f.isMixed = true }
+    let f = Field(icon: icon, range: low...100_000, help: help); f.codes = codes; if let v = shared({ num(get($0)) }) { f.value = v } else { f.isMixed = true }; tell(f) { [weak self] in self.flatMap { s in s.shared { s.num(get($0)) } } }
     f.commit = { [weak self] in if let v = Double($0) { self?.set(change(CGFloat(v))) } }; f.scrubbed = { [weak self] in self?.set(change(CGFloat($0))) }
     f.each = { [weak self] g in self?.set(each: { [change(Self.fit(g(Double(get($0))), low))] }) }; return f }
+  /// What the fields say while a gap or a padding is dragged on the canvas.
+  private var told: [(field: Field, says: () -> String?)] = []
+  func tell(_ f: Field, _ says: (() -> String?)?) { told.removeAll { $0.field === f }; if let says { told.append((f, says)) } }
+  func follow() { for (f, says) in told { if let v = says() { if f.isMixed || f.value != v { f.isMixed = false; f.value = v } } else if !f.isMixed { f.value = ""; f.isMixed = true } } }
   static func fit(_ v: Double, _ low: Double = 0) -> CGFloat { CGFloat(min(max(v, low), 100_000)) }
   private func rows() -> [NSView] {
     let wrap = nodes.allSatisfy { $0.p.flow?.wrap == true }

@@ -121,7 +121,7 @@ final class HandleView: NSView {
       if by != went { went = by; dots = s.boxes.indices.map { some.contains($0) ? s.boxes[$0].offsetBy(dx: by.x, dy: by.y) : s.boxes[$0] }; hands.attempt(layers, put(dots)) }; needsDisplay = true; return }
     guard let b = bars.first(where: { $0.spot == d.spot }) else { return }; var by = b.across ? p.x - d.from.x : p.y - d.from.y; if d.spot == .pad(2) || d.spot == .pad(3) { by = -by }
     let step = CGFloat(e.modifierFlags.contains(.shift) ? Prefs.step : Prefs.small); var v = ((d.value + by) / step).rounded() * step; if case .pad = d.spot { v = max(v, 0) } else if frame_?.isGrid == true { v = max(v, 0) }
-    guard v != now else { return }; now = v; hands.attempt(frame_.map { [$0] } ?? layers, change(d.spot, v, e.modifierFlags)); follow() }
+    guard v != now else { return }; now = v; hands.attempt(frame_.map { [$0] } ?? layers, change(d.spot, v, e.modifierFlags)); needsDisplay = true }
   override func mouseUp(with e: NSEvent) {
     if handed { handed = false; canvas.mouseUp(with: e); return }
     guard let d = pull else { return }; pull = nil; beside = nil; let t = place; place = nil
@@ -131,6 +131,8 @@ final class HandleView: NSView {
     let f = change(d.spot, now, e.modifierFlags); editor.act { g in (try f(g), nil) }; refresh(); hands.limits.update() }
   /// Escape during a drag puts everything back.
   func stop() -> Bool { if typing != nil { close(); return true }; guard pull != nil else { if marks.isEmpty { return false }; mark([]); return true }; pull = nil; place = nil; hands.stop(); refresh(); hands.limits.update(); return true }
+  /// A step of a drag shows. It can be later than the pointer, so the bars and the numbers in the panel wait for it.
+  func tried() { guard let d = pull, d.moved else { return }; if case .dot = d.spot { return }; follow(); if case .gap = d.spot, !hands.gapRow.isHidden { hands.showGaps(true) }; if frame_ != nil { editor.inspector.flow?.follow() } }
   /// While a change is tried the bars go along with it.
   private func follow() { if let n = frame_ { flow(n) } else if let g = editor.engine, let q = g.scene.spacing(layers) { bars = q.spacing.gaps.enumerated().map { Bar(spot: .gap($0), area: $1.area, across: $1.across, value: $1.size) }; dots = q.spacing.boxes }; needsDisplay = true }
 

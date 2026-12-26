@@ -25,7 +25,7 @@ extension VectorWalk {
         if !words.isEmpty { out[s]!.pieces.append((l[i].position, words)) }; i = j } }
     let all = order.compactMap { out[$0] }.filter { !$0.pieces.isEmpty }; return all.allSatisfy { $0.paints.allSatisfy { $0.type < 3 && ($0.blend ?? 0) < 2 } } ? all : nil }
   /// Letters in capitals and the like are written out: not every program knows how to ask for them.
-  private static func cased(_ m: TextModel, _ r: Range<Int>, _ how: Int) -> String {
+  static func cased(_ m: TextModel, _ r: Range<Int>, _ how: Int) -> String {
     var out = String.UnicodeScalarView(); for i in r { let c = m.chars[i], t = String(c), first = i == 0 || !(CharacterSet.alphanumerics.contains(m.chars[i - 1]) || m.chars[i - 1] == "'" || m.chars[i - 1] == "\u{2019}")
       out.append(contentsOf: (how == 1 || how == 3 && first ? t.uppercased() : how == 2 ? t.lowercased() : t).unicodeScalars) }; return String(out) }
 

@@ -37,6 +37,12 @@ func smartTest(_ dir: URL) throws -> Bool {
   let mixed = Spacing([r(0, 0, 40, 40), r(60, 0, 100, 40), r(10, 50, 20, 40), r(85, 50, 50, 40)])!
   check("middles stay middles", same(mixed.moved([0], to: .swap(1)), [r(125, 0, 40, 40), r(0, 0, 100, 40), r(40, 50, 20, 40), r(120, 50, 50, 40)]), "\(mixed.moved([0], to: .swap(1)) ?? [])")
 
+  // Lists in lists: it goes on after a change that leaves rows or columns of different lengths
+  let six = Array(nine.prefix(6)), two = Spacing(six)!; for i in 0..<6 { let q = two.without([i]), rest = q.indices.filter { $0 != i }.map { q[$0] }; check("still in lines without number \(i)", Spacing(rest)?.isEven == true) }
+  for i in 0..<6 { for c in 0...3 { if let q = two.moved([i], to: .row(1 - i / 3, before: c)) { check("still in lines after \(i) went to place \(c) of the other row", Spacing(q)?.isEven == true) } } }
+  let square = Spacing([nine[0], nine[1], nine[3], nine[4]])!; check("one and three", square.moved([0], to: .row(1, before: 1)).flatMap { Spacing($0) }?.isEven == true)
+  check("stairs are still none", Spacing([r(0, 0, 40, 40), r(50, 0, 40, 40), r(50, 50, 40, 40), r(100, 50, 40, 40)]) == nil)
+
   // Fewer and more
   check("the row closes", same(row.without([1]), [r(0, 0, 40, 40), row.boxes[1], r(50, 0, 20, 40), r(80, 0, 40, 40)])); check("also at the start", same(row.without([0]), [row.boxes[0], r(0, 0, 60, 40), r(70, 0, 20, 40), r(100, 0, 40, 40)]))
   check("a grid closes upwards", same(grid.without([1]), [nine[0], nine[1], nine[2], nine[3], nine[1], nine[5], nine[6], nine[4], nine[8]]))

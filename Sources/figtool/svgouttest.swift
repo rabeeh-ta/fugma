@@ -34,6 +34,8 @@ func svgOutTest(_ dir: URL, keep: URL?) throws -> Bool {
   // The quarters of a turned diamond share dots along their edges. With colors that let light through no line shows there.
   let gem = try box("Gem", r(400, 0, 100, 100), in: p, "FRAME", [.paint(.fills, .color(0, [1, 1, 1]))]), even: [([CGFloat], CGFloat)] = [([0, 0, 0, 0.4], 0), ([0, 0, 0, 0.4], 1)], one = try box("One", r(0, 0, 60, 60), in: gem, "ROUNDED_RECTANGLE", [.paint(.fills, .kind(0, 4)), .paint(.fills, .stops(0, even))]); _ = try s.change([(one, [.transform(CGAffineTransform(rotationAngle: 0.4).concatenating(CGAffineTransform(translationX: 32, y: 10)))])])
   let q = try dots(gem), tones = Set((60..<140).flatMap { y in (60..<140).map { x in Int(q.b[(y * q.w + x) * 4]) } }); check("no lines between the quarters of a diamond", tones.max()! - tones.min()! <= 2, "\(tones.sorted())")
+  let (gw, _) = try code(gem); try save(gem, "faint", gw); check("a diamond that is see-through all over: solid quarters that overlap, under one opacity", gw.contains("calc(50% + .5px)") && gw.contains(";opacity:0.4") && !gw.contains(",0.4)"), gw)
+  let (gn, _) = try back(gw, 900), light = all(gn).flatMap { $0.p.fills ?? [] }.first { $0.type == 4 }; check("read with the same colors", light.map { q in q.stops.allSatisfy { abs($0.0[3] * q.opacity - 0.4) < 0.01 } } == true, "\(light.map { "\($0.stops) \($0.opacity)" } ?? "none")")
   check("in a PDF they are pictures still", try g.painter.export(art, ExportSpec(.pdf)).pictures["angular gradient"] == 2)
 
   // Words that stay words.

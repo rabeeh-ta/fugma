@@ -28,7 +28,13 @@ public struct Spacing: Equatable {
     boxes = b; (column, columns) = Self.lanes(b.map { $0.minX...$0.maxX }); (row, rows) = Self.lanes(b.map { $0.minY...$0.maxY })
     var seen = Set<Int>(); for i in b.indices where !seen.insert(row[i] * 10_000 + column[i]).inserted { return nil }
     // Every line has to hold two boxes in one of the directions. Otherwise they only happen to lie apart both ways.
-    if isGrid { for r in rows.indices where row.filter({ $0 == r }).count < 2 && r < rows.count - 1 { return nil }; for c in columns.indices where c == 0 && column.filter({ $0 == c }).count < 2 { return nil } } }
+    if isGrid, !isLists { for r in rows.indices where row.filter({ $0 == r }).count < 2 && r < rows.count - 1 { return nil }; for c in columns.indices where c == 0 && column.filter({ $0 == c }).count < 2 { return nil } } }
+
+  /// Columns that all start at the top or rows that all start at the left, of any length and without holes. Layers can be moved, added and deleted "without leaving the selection",
+  /// and it works "more like lists within lists, versus a perfect grid layout": https://help.figma.com/hc/en-us/articles/360040450233
+  private var isLists: Bool {
+    func full(_ line: [Int], _ place: [Int]) -> Bool { var top: [Int: Int] = [:], n: [Int: Int] = [:]; for i in line.indices { top[line[i]] = max(top[line[i]] ?? 0, place[i]); n[line[i], default: 0] += 1 }; return top.allSatisfy { n[$0.key] == $0.value + 1 } }
+    return full(column, row) || full(row, column) }
 
   public var gaps: [Gap] {
     let all = boxes.reduce(CGRect.null) { $0.union($1) }

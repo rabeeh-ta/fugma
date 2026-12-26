@@ -360,7 +360,7 @@ final class Canvas: NSView {
     if texting, !pointing, selection.count > 1 { let l = CGMutablePath(); for n in selection where n !== typed { l.addRect(screen(n.pageFrame)) }; tone(dark: names.darkPage); outline.path = l; handle.path = nil; badge.isHidden = true; return }
     guard !texting, let whole = gripFrame else { outline.path = nil; handle.path = nil; badge.isHidden = true; return }
     if let s = slant { let l = CGMutablePath(), k = CGMutablePath(); tone(dark: names.darkPage); draw(s, l, gripped.allSatisfy(canPull) ? k : nil); outline.path = l; handle.path = k; label(s.box.size.width, s.box.size.height, l.boundingBoxOfPath); return }
-    let f = ghost ?? whole
+    let f = arranger.pulled(whole) ?? whole
     let r = CGRect(x: (f.minX - origin.x) * zoom, y: (f.minY - origin.y) * zoom, width: f.width * zoom, height: f.height * zoom)
     tone(dark: names.darkPage); let lines = CGMutablePath(); lines.addRect(r)
     if selection.count > 1 { let some = marked; for n in selection { if !Scene.straight(n.toPage) { lines.addPath(edge(n)); continue }; lines.addRect(screen(some.isEmpty || some.contains { $0 === n } ? Arranger.fit(n.pageFrame, from: whole, to: f) : along(n, whole, f))) }; if !some.isEmpty, ghost == nil, let all = selectionFrame { lines.addRect(screen(all)) } }

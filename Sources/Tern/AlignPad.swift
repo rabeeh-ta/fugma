@@ -74,7 +74,7 @@ extension FlowPanel {
     if Self.whole {
       func css(_ p: [CGFloat]) -> String { (p[0] == p[2] ? p[1] == p[3] ? p[0] == p[1] ? [p[0]] : [p[1], p[0]] : [p[1], p[0], p[3]] : [p[1], p[2], p[3], p[0]]).map(num).joined(separator: ", ") }
       let f = number("tern.pad.all", "Padding on all sides. 1, 2 is top and bottom, left and right. 1, 2, 3, 4 goes round from the top", Bound.pads.flatMap { $0 }, of: { $0.pads[0] }) { v in .pads([v, v, v, v]) }
-      if let t = shared({ css($0.pads) }) { f.value = t } else { f.value = ""; f.isMixed = true }
+      if let t = shared({ css($0.pads) }) { f.value = t } else { f.value = ""; f.isMixed = true }; tell(f) { [weak self] in self.flatMap { $0.shared { css($0.pads) } } }
       f.each = { [weak self] g in self?.set(each: { n in [.pads(n.pads.map { Self.fit(g(Double($0))) })] }) }
       f.special = { [weak self] t in guard let v = Field.several(t) else { return false }; self?.set(all(v)); return true }
       f.ended = { [weak self] in DispatchQueue.main.async { guard Self.whole else { return }; Self.whole = false; if let e = self?.editor { e.fill(e.canvas.selected) } } }; if Self.eager { Self.eager = false; DispatchQueue.main.async { [weak f] in f?.type() } }
@@ -86,7 +86,8 @@ extension FlowPanel {
       return [Captioned("Padding", row: row(side(0, "arrow.left.to.line", "Padding left"), side(2, "arrow.right.to.line", "Padding right"), more)), row(side(1, "arrow.up.to.line", "Padding top"), side(3, "arrow.down.to.line", "Padding bottom"), IconSlot())] }
     func both(_ a: Int, _ b: Int, _ icon: String, _ help: String) -> Field {
       let f = number(icon, help, Bound.pads[a] + Bound.pads[b], of: { $0.pads[a] }) { v in .pads((0..<4).map { $0 == a || $0 == b ? v : nil }) }
-      if let t = shared({ n in let p = n.pads; return p[a] == p[b] ? num(p[a]) : num(p[a]) + ", " + num(p[b]) }) { f.value = t } else { f.value = ""; f.isMixed = true }
+      func pair(_ n: Node) -> String { let p = n.pads; return p[a] == p[b] ? num(p[a]) : num(p[a]) + ", " + num(p[b]) }
+      if let t = shared(pair) { f.value = t } else { f.value = ""; f.isMixed = true }; tell(f) { [weak self] in self.flatMap { $0.shared(pair) } }
       f.each = { [weak self] g in self?.set(each: { n in let p = n.pads; return [.pads((0..<4).map { $0 == a || $0 == b ? Self.fit(g(Double(p[$0]))) : nil })] }) }
       f.special = { [weak self] t in guard let v = Field.several(t) else { return false }; self?.set(v.count > 2 ? all(v) : .pads((0..<4).map { $0 == a ? v[0] : $0 == b ? v[1] : nil })); return true }; return join(f) }
     return [Captioned("Padding", row: row(both(0, 2, "arrow.left.and.right.square", "Horizontal padding"), both(1, 3, "arrow.up.and.down.square", "Vertical padding"), more))]
@@ -98,7 +99,7 @@ extension FlowPanel {
     func turn(_ on: Bool) -> FlowChange { side ? .lines(spread: on) : .between(on) }; func to(_ v: CGFloat) -> FlowChange { side ? .crossGap(v) : .gap(v) }; let low: Double = side ? 0 : -10_000
     let lane = shared(\.p.stack).flatMap { $0 }, on = shared(apart), now = shared { num(size($0)) } ?? "Mixed"
     let f = number(Self.gapIcon(lane, side: side), Self.gapHelp(lane, side: side), low: low, on == false ? side ? Bound.crossGap : Bound.gap : [], of: size, to)
-    if on != false { f.value = on == true ? "Auto" : ""; f.isMixed = on == nil; f.commit = { [weak self] in if let v = Double($0) { self?.set(turn(false), to(CGFloat(v))) } }; f.scrubbed = { _ in }
+    if on != false { tell(f, nil); f.value = on == true ? "Auto" : ""; f.isMixed = on == nil; f.commit = { [weak self] in if let v = Double($0) { self?.set(turn(false), to(CGFloat(v))) } }; f.scrubbed = { _ in }
       f.each = { [weak self] g in self?.set(each: { apart($0) ? [] : [to(Self.fit(g(Double(size($0))), low))] }) } }
     f.special = { [weak self] t in guard t.trimmingCharacters(in: .whitespaces).lowercased() == "auto" else { return false }; if on != true { self?.set(turn(true)) }; return true }
     f.options = { [weak self] in [MenuEntry(now, checked: on == false) { if on != false { self?.set(turn(false)) } }, MenuEntry("Auto", checked: on == true) { if on != true { self?.set(turn(true)) } }] }

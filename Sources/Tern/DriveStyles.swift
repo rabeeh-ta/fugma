@@ -11,6 +11,11 @@ extension Driver {
     case "textedit": if let n = editor.canvas.selected { _ = editor.editText(n) }; return 0.3
     case "say": let t = editor.texting; for c in line.dropFirst(4) { t?.insertText(String(c), replacementRange: NSRange(location: NSNotFound, length: 0)) }; return 0.1
     case "textkey": editor.texting?.doCommand(by: NSSelectorFromString(w[1])); return 0.1
+    case "textdrag":      // textdrag x1 y1 x2 y2 [clicks] : the pointer selects letters while typing
+      if let t = editor.texting, w.count > 4 { let v = w.dropFirst().compactMap(Double.init), n = v.count > 4 ? Int(v[4]) : 1, a = at(w[1], w[2]), b = at(w[3], w[4])
+        func made(_ k: NSEvent.EventType, _ p: NSPoint) -> NSEvent? { NSEvent.mouseEvent(with: k, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: editor.window.windowNumber, context: nil, eventNumber: 0, clickCount: n, pressure: 1) }
+        for i in 1...5 { if a != b, let e = made(.leftMouseDragged, NSPoint(x: a.x + (b.x - a.x) * Double(i) / 5, y: a.y + (b.y - a.y) * Double(i) / 5)) { NSApp.postEvent(e, atStart: false) } }
+        if let e = made(.leftMouseUp, b) { NSApp.postEvent(e, atStart: false) }; if let e = made(.leftMouseDown, a) { t.mouseDown(with: e) } }; return 0.2
     case "textall": editor.texting?.selectAll(nil); return 0.05
     case "textend": editor.texting?.finish(); return 0.4
     case "textdo": let v = Int(w.last ?? "") ?? 0, c: TextChange = ["list": .list(v), "indent": .indent(v), "case": .textCase(v), "line": .decoration(v), "most": .maxLines(v), "link": .link(.web(w.count > 2 ? w[2] : ""))][w[1]] ?? .decoration(0); editor.textPanel?.change(c); return 0.3

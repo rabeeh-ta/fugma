@@ -296,6 +296,7 @@ final class VectorWalk {
     for l in painter.ownLines(n) { paint(l.path, .winding, l.paints, size) }
     for (id, s) in painter.runs(n, all: false).sorted(by: { $0.key < $1.key }) { paint(s, .winding, table[id] ?? n.p.fills ?? [], size) }
     for g in gs where !g.emoji.isEmpty { shot("emoji", CGRect(x: g.position.x - g.size * 0.2, y: g.position.y - g.size * 1.2, width: g.size * 1.7, height: g.size * 1.7)) { s, _ in painter.emoji(g, s) } }
+    if let pdf = pen as? PDFPen { pdf.whisper(whispers(n)) }
     guard let l, !under else { return }; func line(_ left: ArraySlice<CGPath>) { if let q = left.first { pen.clipped(Painter.outside(q, l.line), .evenOdd) { line(left.dropFirst()) } } else { paint(l.line, .winding, ink, size) } }
     if l.side == 1 { pen.clipped(l.letters, .winding) { line([]) } } else { line(l.side == 2 ? l.parts[...] : []) }
   }
@@ -322,7 +323,7 @@ final class VectorWalk {
 
 final class PDFPen: Pen {
   func named(_ s: String, _ f: () -> Void) { f() }
-  private let data = NSMutableData(), c: CGContext; private var space: CGColorSpace { profiles.to.space }; var profiles = (from: ColorProfile.srgb, to: ColorProfile.srgb); let unknown: Set<Int> = [4, 8]
+  private let data = NSMutableData(); let c: CGContext; private var space: CGColorSpace { profiles.to.space }; var profiles = (from: ColorProfile.srgb, to: ColorProfile.srgb); let unknown: Set<Int> = [4, 8]
   init?(_ s: CGSize) { var box = CGRect(origin: .zero, size: s); guard let d = CGDataConsumer(data: data), let c = CGContext(consumer: d, mediaBox: &box, nil) else { return nil }
     self.c = c; c.beginPDFPage(nil); c.translateBy(x: 0, y: s.height); c.scaleBy(x: 1, y: -1) }
   private func kept(_ f: () -> Void) { c.saveGState(); f(); c.restoreGState() }

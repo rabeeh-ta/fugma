@@ -30,16 +30,22 @@ final class Hands {
     // A change that takes long gets a pause after it, so the pointer goes on.
     let now = CACurrentMediaTime(); if !c.idle || now < rest { waiting = { [weak self] in self?.attempt(around, all: all, tuning: k, f) }; if c.idle { DispatchQueue.main.asyncAfter(deadline: .now() + rest - now) { [weak self] in self?.again() } }; return }; waiting = nil
     defer { let end = CACurrentMediaTime(); rest = end - now > 0.012 ? end + min((end - now) * 2, 0.25) : 0 }
-    let was = all ? [] : editor.areas(around); var back: Step?; let view = c.visiblePage; g.sync { g.scene.glance = view.insetBy(dx: -view.width / 2, dy: -view.height / 2); defer { g.scene.glance = nil }; if let h = held { back = g.scene.revert(h.step, g.archive) }; held = (try? f(g)).map { ($0, around, all) } }
+    let was = all ? [] : editor.areas(around); var back: Step?; let view = c.visiblePage.insetBy(dx: -c.visiblePage.width / 2, dy: -c.visiblePage.height / 2); ready = view; g.sync { g.scene.forgetLetters(); g.scene.glance = view; defer { g.scene.glance = nil }; if let h = held { back = g.scene.revert(h.step, g.archive) }; held = (try? f(g)).map { ($0, around, all) } }
     // Others may have moved with it, and back again.
     let moved = all ? [] : [back, held?.step].compactMap { $0 }.filter { $0.changed.count < 500 }.flatMap { editor.left($0) + editor.areas($0.changed) }
-    c.invalidate((all ? [.infinite] : was + editor.areas(around) + moved) + editor.fresher()); c.drawSelection(); editor.numbers(except: k) }
+    c.invalidate((all ? [.infinite] : was + editor.areas(around) + moved) + editor.fresher()); c.drawSelection(); editor.numbers(except: k); handles.tried() }
+  /// How far around the view texts have their new letters.
+  private var ready = CGRect.null
+  /// The view was moved or zoomed while something is only tried. What comes into view looks as it will when it is done.
+  func viewMoved() {
+    guard let h = held, let g = editor.engine, case let now = editor.canvas.visiblePage, !ready.contains(now) else { return }; ready = now.insetBy(dx: -now.width / 2, dy: -now.height / 2)
+    let l = g.sync { (try? g.scene.letters(in: ready, of: h.step)) ?? [] }; if !l.isEmpty { editor.canvas.invalidate(editor.areas(l)) } }
   /// The drawing is done, so what waited gets its turn. It may be taken back before that turn comes.
   func again() { guard waiting != nil else { return }; DispatchQueue.main.async { [weak self] in guard let self, let w = waiting else { return }; waiting = nil; w() } }
   /// Takes back what was only tried.
   func stop() {
     waiting = nil; guard let h = held, let g = editor.engine else { held = nil; return }; held = nil
-    let was = h.all ? [] : editor.areas(h.around), back = g.sync { g.scene.revert(h.step, g.archive) }; editor.canvas.invalidate((h.all ? [.infinite] : was + editor.areas(h.around) + editor.left(back) + editor.areas(back.changed)) + editor.fresher()); editor.numbers(); editor.safety.settled(editor) }
+    let was = h.all ? [] : editor.areas(h.around), back = g.sync { g.scene.forgetLetters(); return g.scene.revert(h.step, g.archive) }; editor.canvas.invalidate((h.all ? [.infinite] : was + editor.areas(h.around) + editor.left(back) + editor.areas(back.changed)) + editor.fresher()); editor.numbers(); editor.safety.settled(editor) }
 
   // MARK: Copies
 

@@ -39,9 +39,15 @@ extension Scene {
   /// The letters a text in a copy has now, as they are written: beside the copy, or with the component.
   private func lettersNow(_ n: Node, _ at: Spot) throws -> Data? {
     for e in try derived(own(at.host.index)) where e.path == at.path { if let d = try fields("NodeChange", e.data)["derivedTextData"] { return d } }; return try own(n.index)["derivedTextData"] }
+  /// The view has moved while step `s` is only being tried: texts that come into view get their new letters. Gives back which ones.
+  public func letters(in r: CGRect, of s: Step) throws -> [Node] {
+    let l = lettersLeft.filter { $0.node.pageFrame.intersects(r) }; guard !l.isEmpty else { return [] }; lettersLeft.removeAll { $0.node.pageFrame.intersects(r) }
+    let was = (making, glance); making = s; glance = nil; defer { (making, glance) = was }; try shelved { try reset(texts: l) }; return l.map(\.node) }
+  /// What was tried is over.
+  public func forgetLetters() { lettersLeft = [] }
   /// Lays out texts in copies for the boxes they have now, and shows them. Each copy is read and written once, however many texts there are in it: this happens with every step of a drag.
   func reset(texts l: [(node: Node, model: TextModel)]) throws {
-    let l = glance.map { r in l.filter { $0.node.pageFrame.intersects(r) } } ?? l; guard !l.isEmpty else { return }; var out: [Int: [([GUID], Data)]] = [:]
+    let l = glance.map { r in lettersLeft += l.filter { !$0.node.pageFrame.intersects(r) }; return l.filter { $0.node.pageFrame.intersects(r) } } ?? l; guard !l.isEmpty else { return }; var out: [Int: [([GUID], Data)]] = [:]
     try Memo.during(self) { for (n, m) in l { guard let q = laid(m) else { continue }; let at = try spot(n), d = finished(try draft(m, q, fontFacts(m, lettersNow(n, at)))); out[at.host.index, default: []].append((at.path, d))
       let r = try rewrite("NodeChange", Data([0]), ["derivedTextData": d]), p = try read(r) { try props(&$0, r) }; n.p.glyphs = p.glyphs; n.p.decorations = p.decorations; n.dirty() } }
     for (i, new) in out { try relist(i) { _, b in for (path, d) in new { try set(&b, path, ["derivedTextData": d]) } } } }

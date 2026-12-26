@@ -62,6 +62,8 @@ if a.count > 2, a[2] == "overridetest" { exit(try overrideTest(URL(fileURLWithPa
 if a.count > 3, a[2] == "slotbig" { try slotBig(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3])); exit(0) }
 if a.count > 2, a[2] == "landtest" { exit(try landTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "movetest" { exit(try moveTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "exportstest" { exit(try exportsTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
+if a.count > 2, a[2] == "typingtest" { exit(try typingTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "detailtest" { exit(try detailTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "limittest" { exit(try limitTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "sendtest" { exit(try sendTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }

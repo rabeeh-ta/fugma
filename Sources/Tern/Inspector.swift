@@ -26,7 +26,8 @@ final class Inspector {
   private(set) var position: Group!, layout: Group!, appearance: Group!
   private let pins = Shelf(), holds = Shelf(), lead = Shelf(), limits = Shelf(), rest = Shelf(), corners = Shelf(), clip = Toggle("Clip content", help: "Hide what lies outside the frame (⌥C)")
   private var hold: Button!, lock: Button!, apart: Button!, blend: Button!, spread: Button!, flowMenu: Button!, snug: Button!, bind: Button!
-  private var round: Captioned!, flow: FlowPanel?, nodes: [Node] = []
+  private(set) var flow: FlowPanel?
+  private var round: Captioned!, nodes: [Node] = []
   /// What they were when the head was made: a frame that became a component gets other buttons.
   private var kinds: [String] = []
   /// Open for the next selection too, as long as it applies.

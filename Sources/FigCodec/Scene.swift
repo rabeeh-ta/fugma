@@ -460,6 +460,8 @@ public final class Scene {
   var shelf: Shelf?
   /// The part of the page that is seen, while a change is only being tried. Letters of texts in instances outside it stay as they are then: the change is taken back before anything is kept.
   public var glance: CGRect?
+  /// Those texts, with what they will look like. They get their letters when the view moves there.
+  var lettersLeft: [(node: Node, model: TextModel)] = []
   /// What the last step that arranged texts used of it.
   var shelfBefore: Shelf?
   private(set) lazy var letterFields = LetterFields(doc.schema)

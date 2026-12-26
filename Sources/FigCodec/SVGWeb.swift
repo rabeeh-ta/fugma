@@ -12,16 +12,18 @@ extension SVGPen {
     let u = max(d.squareRoot(), 1), half = far * u
     // Web pages mix colors by how solid they are, designs don't. Where that differs some steps in between say the same.
     var stops: [([CGFloat], CGFloat)] = []; for (c, at) in g.stops { if let (b, from) = stops.last, abs(b[3] - c[3]) > 0.004, at > from { for i in 1..<12 { let k = CGFloat(i) / 12; stops.append(((0..<4).map { b[$0] + (c[$0] - b[$0]) * k }, from + (at - from) * k)) } }; stops.append((c, at)) }
-    let solid = stops.allSatisfy { $0.0[3] * g.opacity > 0.999 }
+    // Colors that are all as see-through are written solid, and the whole piece is made see-through.
+    let faint = stops[0].0[3] * g.opacity, even = g.type == 4 && faint < 0.999 && stops.allSatisfy { abs($0.0[3] * g.opacity - faint) < 0.0005 }, solid = even || stops.allSatisfy { $0.0[3] * g.opacity > 0.999 }
+    func strong(_ q: [CGFloat]) -> CGFloat { even ? 1 : q[3] * g.opacity }
     func list(_ f: ([CGFloat]) -> String, _ k: CGFloat) -> String { stops.map { "\(f($0.0)) \(num($0.1 * k, 4))%" }.joined(separator: ",") }
     func ground(_ f: ([CGFloat]) -> String) -> String {
       if g.type == 3 { return "background:conic-gradient(from 90deg,\(list(f, 100)))" }
       // One gradient for each quarter, from the middle to the corner. The last color is reached where the diamond ends, half a side from the middle.
       // Solid ones overlap a little, or thin lines would show between them.
       let l = list(f, 25 / far); return "background:" + [("bottom right", "100% 100%"), ("bottom left", "0 100%"), ("top left", "0 0"), ("top right", "100% 0")].map { "linear-gradient(to \($0.0),\(l)) \($0.1)/\(solid ? "calc(50% + .5px) calc(50% + .5px)" : "50% 50%") no-repeat" }.joined(separator: ",") }
-    func plain(_ q: [CGFloat]) -> String { let c = profiles.from.turned(q, into: .srgb); return "rgba(" + c.prefix(3).map { num(min(max($0, 0), 1) * 255, 0) }.joined(separator: ",") + "," + num(q[3] * g.opacity, 4) + ")" }
-    func wide(_ q: [CGFloat]) -> String { let c = profiles.from.turned(q, into: .p3); return "color(display-p3 " + c.prefix(3).map { num(min(max($0, 0), 1), 4) }.joined(separator: " ") + " / " + num(q[3] * g.opacity, 4) + ")" }
-    let css = ground(plain) + (profiles.to == .p3 ? ";" + ground(wide) : "")
+    func plain(_ q: [CGFloat]) -> String { let c = profiles.from.turned(q, into: .srgb); return "rgba(" + c.prefix(3).map { num(min(max($0, 0), 1) * 255, 0) }.joined(separator: ",") + "," + num(strong(q), 4) + ")" }
+    func wide(_ q: [CGFloat]) -> String { let c = profiles.from.turned(q, into: .p3); return "color(display-p3 " + c.prefix(3).map { num(min(max($0, 0), 1), 4) }.joined(separator: " ") + " / " + num(strong(q), 4) + ")" }
+    let css = ground(plain) + (profiles.to == .p3 ? ";" + ground(wide) : "") + (even ? ";opacity:\(num(faint, 4))" : "")
     clipped(p, r) { moved(CGAffineTransform(scaleX: 1 / u, y: 1 / u).concatenating(CGAffineTransform(translationX: 0.5, y: 0.5)).concatenating(t)) { page(CGRect(x: -half, y: -half, width: half * 2, height: half * 2), css) } }; return true }
   /// Blurs what lies behind a shape. The outline has to be on the piece itself: a group that is cut off would only see what is in it.
   func behind(_ p: CGPath, _ r: CGPathFillRule, _ sigma: CGFloat) -> Bool {
@@ -43,6 +45,7 @@ struct SVGWeb {
       var out: [([CGFloat], CGFloat?)] = []
       for s in l { let t = s.trimmingCharacters(in: .whitespaces), cut = t.hasSuffix(")") ? nil : t.lastIndex(of: " "); guard let c = SVGValue.color(String(cut.map { t[..<$0] } ?? t[...]), color) else { return nil }
         let at = cut.map { t[t.index(after: $0)...] }.map(String.init); if let at { guard let v = Double(at.trimmingCharacters(in: CharacterSet(charactersIn: "0123456789.-+e").inverted)) else { return nil }; out.append((c, CGFloat(v) / (at.hasSuffix("deg") ? 360 : 100))) } else { out.append((c, nil)) } }
+      let all = e["opacity"].flatMap(Double.init).map { CGFloat(min(max($0, 0), 1)) } ?? 1; for i in out.indices where out[i].0.count > 3 { out[i].0[3] *= all }
       guard out.count > 1 else { return nil }; let n = CGFloat(out.count - 1); return out.enumerated().map { ($1.0, ($1.1 ?? CGFloat($0) / n) * whole) } }
     if l.count == 1, let v = inside(l[0], "conic-gradient") {
       var q = parts(v)[...], angle: CGFloat = 0; if let f = q.first?.trimmingCharacters(in: .whitespaces), f.hasPrefix("from ") || f.hasPrefix("at ") { q = q.dropFirst(); if let w = f.split(separator: " ").dropFirst().first, f.hasPrefix("from "), w.hasSuffix("deg"), let d = Double(w.dropLast(3)) { angle = CGFloat(d) }; if f.contains("at "), !f.contains("50% 50%"), !f.contains("center") { return nil } }

@@ -26,6 +26,9 @@ extension TextModel {
   /// The kind of list a stretch is, or nil when it is several.
   public func list(_ r: Range<Int>?) -> Int? { let k = Set(paras[paragraphs(r)].map(\.kind)); return k.count == 1 ? k.first : nil }
 
+  /// How far in a paragraph stands, in a list or not.
+  public func level(_ r: Range<Int>?) -> Int { paras[paragraphs(r).lowerBound].level }
+
   /// Marks where each list begins.
   mutating func number() {
     for i in paras.indices {
@@ -87,8 +90,10 @@ extension Scene {
     switch c {
     case .list(let k): for i in m.paragraphs(r) { m.paras[i].kind = k; m.paras[i].level = k == 0 ? 0 : max(1, m.paras[i].level); m.paras[i].start = 0; m.paras[i].raw = nil }; m.number()
     case .listFrom(let n): for i in m.paragraphs(r).prefix(1) where m.paras[i].kind == 1 { m.paras[i].start = n - 1; m.paras[i].raw = nil }; m.number()
+    // "Delete the counter, but keep the same level of indentation": https://help.figma.com/hc/en-us/articles/360040449773
+    case .bare: for i in m.paragraphs(r) { m.paras[i].kind = 0; m.paras[i].start = 0; m.paras[i].raw = nil }; m.number()
     case .indent(let by):
-      for i in m.paragraphs(r) where m.paras[i].kind != 0 { let l = m.paras[i].level + by; if l < 1 { m.paras[i].kind = 0 }; m.paras[i].level = min(max(l, 0), 5); m.paras[i].raw = nil }; m.number()
+      for i in m.paragraphs(r) where m.paras[i].kind != 0 || by < 0 && m.paras[i].level > 0 { let l = m.paras[i].level + by; if l < 1 { m.paras[i].kind = 0 }; m.paras[i].level = min(max(l, 0), 5); m.paras[i].raw = nil }; m.number()
     case .side(let v): turn(&m, r, v)
     case .link(let to):
       let link = try to.map(link(to:))

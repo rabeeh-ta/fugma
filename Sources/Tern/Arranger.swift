@@ -156,6 +156,11 @@ final class Arranger {
     }
     canvas.drawSelection()
   }
+  /// The box while an edge is pulled. Along that way it is where the pointer is; the other way it is as large as the layer has become: a text gets more lines, and a frame grows with what is in it.
+  func pulled(_ now: CGRect) -> CGRect? {
+    guard var r = canvas.ghost else { return nil }; guard case .resize(let grip)? = job, begun, !scaling else { return r }
+    if grip.y == 0.5, r.minY == base.minY, r.height == base.height { r.origin.y = now.minY; r.size.height = now.height }; if grip.x == 0.5, r.minX == base.minX, r.width == base.width { r.origin.x = now.minX; r.size.width = now.width }
+    return r }
   /// The frame that cuts off what is in it, on the page.
   private func cutting(_ h: Node?) -> CGRect? { !canvas.lead.isEmpty ? nil : h.flatMap { $0.clips && !$0.isGroup ? $0.pageFrame : nil } }
   /// How much larger one box is than another, and the point that stays. nil where nothing changes.

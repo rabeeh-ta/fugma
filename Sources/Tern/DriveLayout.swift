@@ -7,7 +7,7 @@ extension Driver {
   /// Views on screen, those of an open menu or picker first.
   private func shown<T: NSView>(_ f: (T) -> Bool) -> [T] {
     func go(_ v: NSView) -> [T] { v.isHidden ? [] : ((v as? T).map { f($0) ? [$0] : [] } ?? []) + v.subviews.flatMap(go) }
-    return ([Popup.current?.contentView, editor.root] as [NSView?]).compactMap { $0 }.flatMap(go) }
+    return ([Popup.current?.contentView, SideWindow.current?.contentView, editor.root] as [NSView?]).compactMap { $0 }.flatMap(go) }
   /// Presses a control or an entry of a menu by its words, as someone would who can't see it.
   private func press(_ t: String) -> Bool {
     if let m: MenuList = shown({ _ in true }).first, let e = m.rows.accessibilityChildren()?.compactMap({ $0 as? NSAccessibilityElement }).first(where: { $0.accessibilityLabel() == t }) { return e.accessibilityPerformPress() }

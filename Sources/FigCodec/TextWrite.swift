@@ -19,6 +19,8 @@ public enum TextChange {
   case hangMarks(Bool), hangList(Bool)
   /// The number a list begins with.
   case listFrom(Int)
+  /// No bullet or number any more, as far in as it was.
+  case bare
   /// Cutting off with dots, and after how many lines. Zero lines is where the box ends.
   case truncate(Bool), maxLines(Int)
   case alignH(Int), alignV(Int), autoSize(Int)
@@ -80,7 +82,7 @@ extension Scene {
       for (k, one, two) in [("fontVariantNumericSpacing", "pnum", "tnum"), ("fontVariantNumericFigure", "lnum", "onum"), ("fontVariantNumericFraction", "frac", "afrc")] where tag == one || tag == two { f[k] = uint(s.features[two] == 1 ? 2 : s.features[one] == 1 ? 1 : 0) }
       if !on, let k = ["zero": "fontVariantSlashedZero", "ordn": "fontVariantOrdinal", "dlig": "fontVariantDiscretionaryLigatures", "hlig": "fontVariantHistoricalLigatures"][tag] { f[k] = Data([0]) }
       return (f.filter { has("NodeChange", $0.key) }, [])
-    case .alignH, .alignV, .autoSize, .list, .listFrom, .indent, .link, .truncate, .maxLines, .trim, .paragraphGap, .firstLine, .listGap, .hangMarks, .hangList, .wrap, .side, .lineKind, .lineThickness, .lineOffset, .lineSkips, .lineColor: return ([:], [])
+    case .alignH, .alignV, .autoSize, .list, .listFrom, .bare, .indent, .link, .truncate, .maxLines, .trim, .paragraphGap, .firstLine, .listGap, .hangMarks, .hangList, .wrap, .side, .lineKind, .lineThickness, .lineOffset, .lineSkips, .lineColor: return ([:], [])
     case .axis(let tag, let v): return (try turned(&s, tag, v), ["FONT_VARIATIONS"]) }
   }
   /// The font's features that are on, or off, as the format lists them.
@@ -105,7 +107,7 @@ extension Scene {
   /// Changes the look of part of the text, or of all of it when `r` is nil.
   public func restyle(_ m: inout TextModel, _ r: Range<Int>?, _ c: TextChange) throws {
     // A caret stands for its own paragraph in lists, and for the whole text in the rest.
-    let lists: Bool; switch c { case .list, .indent, .side: lists = true; default: lists = false }
+    let lists: Bool; switch c { case .list, .listFrom, .bare, .indent, .side: lists = true; default: lists = false }
     if try adorn(&m, r?.isEmpty == true && !lists ? nil : r, c) { return }; if try spaced(&m, c) { return }; if try underline(&m, r?.isEmpty == true ? nil : r, c) { return }
     switch c {
     case .alignH(let v): m.alignH = v; m.layer["textAlignHorizontal"] = uint(v); return
