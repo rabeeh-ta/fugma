@@ -13,6 +13,8 @@ public struct ExportSpec: Equatable, Sendable {
   public var smooth: Bool? = true
   /// SVG only: every layer carries its name.
   public var ids = false
+  /// SVG only: letters become shapes, or stay words that can be edited. And whether strokes inside or outside become plain shapes, or stay strokes under a mask.
+  public var outline = true, simple = true
   /// The profile of the file that is made. `print` stands in some files and can't be made here: those keep it, and get the one of the design.
   public enum Profile: Equatable, Sendable { case design, srgb, p3, print }
   public var profile = Profile.design
@@ -55,6 +57,8 @@ extension ExportSpec {
     var s = ExportSpec(f); s.suffix = d["suffix"] as? String ?? ""; s.alone = d["contentsOnly"] as? Bool ?? true; s.box = d["useAbsoluteBounds"] as? Bool ?? false
     func number(_ v: Any?) -> CGFloat? { (v as? NSNumber).map { CGFloat($0.doubleValue) } ?? (v as? CGFloat) }
     if let q = number(d["quality"]), q > 0, q <= 1 { s.quality = q }; s.smooth = d["useBicubicSampler"] as? Bool; s.ids = d["svgIDMode"] as? String == "ALWAYS"
+    // The words for the second one are the other way round in the file: whether strokes are forced under masks. No file here has either of them switched.
+    s.outline = d["svgOutlineText"] as? Bool ?? true; s.simple = !(d["svgForceStrokeMasks"] as? Bool ?? false)
     s.profile = ["SRGB": .srgb, "DISPLAY_P3_V4": .p3, "CMYK": .print][d["colorProfile"] as? String ?? ""] ?? .design
     if let c = d["constraint"] as? [String: Any], let v = number(c["value"]), v > 0 { let t = c["type"] as? String ?? ""; s.size = t.hasSuffix("WIDTH") ? .width(v) : t.hasSuffix("HEIGHT") ? .height(v) : .times(v) }
     self = s
@@ -116,7 +120,7 @@ extension Painter {
       let size = CGSize(width: r.width * k, height: r.height * k), to = CGAffineTransform(translationX: -r.minX, y: -r.minY).concatenating(CGAffineTransform(scaleX: k, y: k))
       let made: Exported? = complete(one, pause) {
         let svg = s.format == .svg ? SVGPen(size) : nil; svg?.ids = s.ids; guard let pen: Pen = svg ?? PDFPen(size) else { return nil }; pen.profiles = (profile, s.profile(in: profile)); var pictures: [String: Int] = [:], different: [String: Int] = [:]
-        for (n, up) in ups { job.root = n; let w = VectorWalk(self, pen, n, k); pen.moved(up.concatenating(to)) { w.layer(n) }; pictures.merge(w.pictures, uniquingKeysWith: +); different.merge(w.different, uniquingKeysWith: +) }
+        for (n, up) in ups { job.root = n; let w = VectorWalk(self, pen, n, k); w.spec = s; pen.moved(up.concatenating(to)) { w.layer(n) }; pictures.merge(w.pictures, uniquingKeysWith: +); different.merge(w.different, uniquingKeysWith: +) }
         if let q = pen as? PDFPen, q.faded > 0 { pictures["gradient fade"] = q.faded }; return Exported(data: pen.finish(), size: size, pictures: pictures, different: different) }
       guard let made else { throw ExportProblem(message: "It couldn’t be drawn") }; return made }
     guard r.width * k * r.height * k < 100_000_000, max(r.width, r.height) * k < 20_000 else { throw ExportProblem(message: "Too large as a picture at this size") }
@@ -175,7 +179,7 @@ extension Painter {
     let size = CGSize(width: r.width * k, height: r.height * k), at = (all ? .identity : up).concatenating(CGAffineTransform(translationX: -r.minX, y: -r.minY)).concatenating(CGAffineTransform(scaleX: k, y: k))
     let made: Exported? = complete(all ? top : n, pause) {
       let svg = s.format == .svg ? SVGPen(size) : nil; svg?.ids = s.ids; guard let pen: Pen = svg ?? PDFPen(size) else { return nil }; pen.profiles = (profile, s.profile(in: profile))
-      let w = VectorWalk(self, pen, all ? top : n, k); pen.moved(at) { if all { w.page(top, r) } else { w.layer(n) } }
+      let w = VectorWalk(self, pen, all ? top : n, k); w.spec = s; pen.moved(at) { if all { w.page(top, r) } else { w.layer(n) } }
       if let q = pen as? PDFPen, q.faded > 0 { w.pictures["gradient fade"] = q.faded }; return Exported(data: pen.finish(), size: size, pictures: w.pictures, different: w.different) }
     guard let made else { throw ExportProblem(message: "It couldn’t be drawn") }; return made
   }
@@ -192,6 +196,11 @@ protocol Pen: AnyObject {
   /// `t` turns gradient coordinates, 0 to 1, into those of the layer.
   func blend(_ p: CGPath, _ rule: CGPathFillRule, _ g: Paint, _ t: CGAffineTransform)
   func picture(_ im: CGImage, _ r: CGRect, _ opacity: CGFloat)
+  /// These say whether the format can do it. Words as words; a stroke inside or outside a shape, twice as wide under a mask; colors that turn or spread as a diamond; blurring what is behind a shape.
+  func say(_ s: Saying, _ size: CGSize) -> Bool
+  func edge(_ p: CGPath, _ r: CGPathFillRule, inside: Bool, _ e: Edge, _ g: Paint, _ t: CGAffineTransform) -> Bool
+  func around(_ p: CGPath, _ r: CGPathFillRule, _ g: Paint, _ t: CGAffineTransform) -> Bool
+  func behind(_ p: CGPath, _ r: CGPathFillRule, _ sigma: CGFloat) -> Bool
   /// What the numbers of the design mean, and what those in the file are to mean.
   var profiles: (from: ColorProfile, to: ColorProfile) { get set }
   /// Blend modes the file format has no name for.
@@ -203,6 +212,8 @@ protocol Pen: AnyObject {
 final class VectorWalk {
   let painter: Painter, pen: Pen, root: Node, detail: CGFloat; var pictures: [String: Int] = [:], different: [String: Int] = [:]
   private var scales: [CGFloat] = [1]
+  /// How the file is wanted.
+  var spec = ExportSpec(.svg)
   init(_ p: Painter, _ o: Pen, _ r: Node, _ k: CGFloat) { painter = p; pen = o; root = r; detail = min(max(2, k), 4) }
 
   /// Paints part of a layer as a picture, at twice its size.
@@ -247,7 +258,10 @@ final class VectorWalk {
         let r = area(n).applying(s.ctm).integral; guard let b = painter.surface(r) else { return }; b.concatenate(s.ctm); painter.layers(n, b, k, inside)
         if let im = b.makeImage() { for e in drops { painter.castImage(im, r, s, e, k) } }
       } else { painter.dropShadows(n, s, fx, k) } } } }
-    if n !== root, let e = fx.first(where: { $0.type == 3 || $0.type == 8 }) { shot("blurred background", here) { painter.backdrop(n, $0, e, $1) } }
+    if let e = fx.first(where: { $0.type == 3 || $0.type == 8 }) {
+      // A plain blur is one for the web page the file is shown on as well. Glass, and a blur that changes on the way, come as pictures of what is behind them here.
+      let even = e.type == 3 && e.extra?.progressive != true && e.radius > 0
+      if even, painter.hidesBehind(n) {} else if even, let s = painter.shape(n), pen.behind(s, painter.rule(n), e.radius / 2) {} else if n !== root { shot("blurred background", here) { painter.backdrop(n, $0, e, $1) } } }
     if p.type == "TEXT" || p.type == "TEXT_PATH" { words(n, size) }
     else if let l = painter.fillGeometry(n) { for g in l { if let s = painter.path(n, g) { paint(s, g.evenOdd ? .evenOdd : .winding, painter.paints(n, g), size) } } }
     else if Painter.boxes.contains(p.type ?? "") { paint(painter.box(n), .winding, painter.paints(n), size) }
@@ -256,11 +270,12 @@ final class VectorWalk {
     defer { for e in fx where e.type == 7 { mixed(e.mixes ? e.blend : 1, 1) { shot("noise", here) { painter.noise(n, $0, e, $1) } } } }     // over the border and all that is inside
     if p.type != "BOOLEAN_OPERATION", n.hasChildren {
       if n.clips { pen.clipped(painter.shape(n) ?? CGPath(rect: CGRect(origin: .zero, size: size), transform: nil), painter.rule(n)) { contents(n) } } else { contents(n) } }
-    if p.strokeGeo == nil, Painter.boxes.contains(p.type ?? ""), !(p.strokes ?? []).isEmpty, let b = painter.border(n) {
+    let masked = self.masked(n, size)
+    if !masked, p.strokeGeo == nil, Painter.boxes.contains(p.type ?? ""), !(p.strokes ?? []).isEmpty, let b = painter.border(n) {
       let line = { self.paint(b.path, p.sided == true && p.type != "ELLIPSE" ? .evenOdd : .winding, p.strokes ?? [], size) }
       if b.inside { pen.clipped(painter.box(n), .winding, line) }
       else if b.outside { let m = CGMutablePath(); m.addRect(b.path.boundingBox.insetBy(dx: -8, dy: -8)); m.addPath(painter.box(n)); pen.clipped(m, .evenOdd, line) } else { line() } }
-    if let g = painter.scene.lineGeo(n), !g.isEmpty, (p.strokes ?? []).contains(where: { $0.visible && $0.opacity > 0 }) {
+    if !masked, let g = painter.scene.lineGeo(n), !g.isEmpty, (p.strokes ?? []).contains(where: { $0.visible && $0.opacity > 0 }) {
       let line = { for q in g { if let s = self.painter.path(n, q) { self.paint(s, q.evenOdd ? .evenOdd : .winding, p.strokes ?? [], size) } } }
       if let s = painter.borderSide(n) { pen.clipped(s.path, s.rule, line) } else { line() } }
   }
@@ -275,6 +290,7 @@ final class VectorWalk {
     }
   }
   private func words(_ n: Node, _ size: CGSize) {
+    if !spec.outline { if let l = sayings(n) { if l.allSatisfy({ pen.say($0, size) }) { return } } else if n.p.glyphs?.isEmpty == false { different["text kept as shapes", default: 0] += 1 } }
     guard let gs = n.p.glyphs else { if n.p.text?.isEmpty == false { different["text without outlines", default: 0] += 1 }; return }
     let table = n.p.styleTable ?? [:]; let l = painter.scene.letterLine(n), ink = n.p.strokes ?? [], under = l.map { $0.side == 2 && painter.hides(n) } ?? false; if let l, under { paint(l.line, .winding, ink, size) }
     for l in painter.ownLines(n) { paint(l.path, .winding, l.paints, size) }
@@ -291,7 +307,7 @@ final class VectorWalk {
       switch p.type {
       case 0: pen.fill(s, rule, p.color, p.opacity)
       case 1, 2: if sound, !p.stops.isEmpty { pen.blend(s, rule, p, p.transform.inverted().concatenating(CGAffineTransform(scaleX: w, y: h))) }
-      case 3, 4: if sound { whole(p.type == 3 ? "angular gradient" : "diamond gradient") }
+      case 3, 4: if sound, !pen.around(s, rule, p, p.transform.inverted().concatenating(CGAffineTransform(scaleX: w, y: h))) { whole(p.type == 3 ? "angular gradient" : "diamond gradient") }
       case 5, 7:
         if p.scaleMode == 3 { return whole("repeated image") }
         guard let id = p.still, let im = painter.image(id, max(w, h) * detail * scales.last! * (p.scaleMode == 0 ? 1.5 : 1), p.adjust) else { return }
@@ -340,7 +356,7 @@ final class PDFPen: Pen {
 }
 
 final class SVGPen: Pen {
-  private var out: [String] = [], defs: [String] = [], clips: [String: String] = [:], images: [ObjectIdentifier: (String, CGImage)] = [:], count = 0; private let size: CGSize; let unknown: Set<Int> = [4]; var profiles = (from: ColorProfile.srgb, to: ColorProfile.srgb)
+  var out: [String] = [], defs: [String] = []; private var clips: [String: String] = [:], images: [ObjectIdentifier: (String, CGImage)] = [:], count = 0; private let size: CGSize; let unknown: Set<Int> = [4]; var profiles = (from: ColorProfile.srgb, to: ColorProfile.srgb)
   private static let names: [Int: String] = [2: "darken", 3: "multiply", 5: "color-burn", 6: "lighten", 7: "screen", 8: "plus-lighter", 9: "color-dodge", 10: "overlay", 11: "soft-light", 12: "hard-light", 13: "difference", 14: "exclusion", 15: "hue", 16: "saturation", 17: "color", 18: "luminosity"]
   init?(_ s: CGSize) { size = s }
   /// Layers carry their names, each only once.
@@ -348,11 +364,11 @@ final class SVGPen: Pen {
   func named(_ s: String, _ f: () -> Void) {
     guard ids else { return f() }; let plain = s.unicodeScalars.filter { $0.value >= 32 && !(0xFFFE...0xFFFF).contains($0.value) }.reduce(into: "") { $0.unicodeScalars.append($1) }, n = (taken[plain] ?? 0) + 1; taken[plain] = n
     var word = plain + (n > 1 ? "_\(n)" : ""); for (a, b) in [("&", "&amp;"), ("<", "&lt;"), (">", "&gt;"), ("\"", "&quot;")] { word = word.replacingOccurrences(of: a, with: b) }; inside("id=\"\(word)\"", f) }
-  private func num(_ v: CGFloat, _ places: Int = 3) -> String {
+  func num(_ v: CGFloat, _ places: Int = 3) -> String {
     guard v.isFinite else { return "0" }; let k = pow(10, CGFloat(places)), r = (v * k).rounded() / k; if r == r.rounded(), abs(r) < 1e15 { return "\(Int(r))" }
     var s = String(format: "%.\(places)f", r); while s.hasSuffix("0") { s.removeLast() }; return s }
   private func matrix(_ t: CGAffineTransform) -> String { t.a == 1 && t.b == 0 && t.c == 0 && t.d == 1 ? "translate(\(num(t.tx)) \(num(t.ty)))" : "matrix(" + [t.a, t.b, t.c, t.d].map { num($0, 7) }.joined(separator: " ") + " \(num(t.tx, 5)) \(num(t.ty, 5)))" }
-  private func id(_ k: String) -> String { count += 1; return k + "\(count)" }
+  func id(_ k: String) -> String { count += 1; return k + "\(count)" }
   /// A group that is left out when nothing was put in it.
   private func inside(_ attributes: String, alone: Bool = false, _ f: () -> Void) {
     let at = out.count, tag = "<g \(attributes)>"; out.append(tag); open.append((tag, alone)); f(); open.removeLast(); if out.count == at + 1 { out.removeLast() } else { out.append("</g>") } }
@@ -370,22 +386,25 @@ final class SVGPen: Pen {
     let d = data(p) + (r == .evenOdd ? "\" clip-rule=\"evenodd" : ""), i: String
     if let c = clips[d] { i = c } else { i = id("clip"); clips[d] = i; defs.append("<clipPath id=\"\(i)\"><path d=\"\(d)\"/></clipPath>") }
     inside("clip-path=\"url(#\(i))\"", f) }
-  private func data(_ p: CGPath) -> String {
+  func data(_ p: CGPath) -> String {
     var s = ""; func q(_ a: CGPoint) -> String { num(a.x) + " " + num(a.y) }
     p.applyWithBlock { e in let v = e.pointee.points
       switch e.pointee.type { case .moveToPoint: s += "M" + q(v[0]); case .addLineToPoint: s += "L" + q(v[0]); case .addQuadCurveToPoint: s += "Q" + q(v[0]) + " " + q(v[1])
       case .addCurveToPoint: s += "C" + q(v[0]) + " " + q(v[1]) + " " + q(v[2]); case .closeSubpath: s += "Z"; @unknown default: break } }
     return s }
   /// In Display P3 the exact color stands beside the nearest one that every program knows.
-  private func exact(_ word: String, _ q: [CGFloat]) -> String {
-    guard profiles.to == .p3 else { return "" }; let c = profiles.from.turned(q, into: .p3); return " style=\"\(word):\(hex(q));\(word):color(display-p3 \(c.prefix(3).map { String(format: "%.4f", min(max($0, 0), 1)) }.joined(separator: " ")))\"" }
-  private func hex(_ q: [CGFloat]) -> String { "#" + profiles.from.turned(q, into: .srgb).prefix(3).map { String(format: "%02X", Int((min(max($0, 0), 1) * 255).rounded())) }.joined() }
+  private func exact(_ word: String, _ q: [CGFloat]) -> String { wide(word, q).map { " style=\"\($0)\"" } ?? "" }
+  func wide(_ word: String, _ q: [CGFloat]) -> String? {
+    guard profiles.to == .p3 else { return nil }; let c = profiles.from.turned(q, into: .p3); return "\(word):\(hex(q));\(word):color(display-p3 \(c.prefix(3).map { String(format: "%.4f", min(max($0, 0), 1)) }.joined(separator: " ")))" }
+  func hex(_ q: [CGFloat]) -> String { "#" + profiles.from.turned(q, into: .srgb).prefix(3).map { String(format: "%02X", Int((min(max($0, 0), 1) * 255).rounded())) }.joined() }
   private func shape(_ p: CGPath, _ r: CGPathFillRule, _ paint: String) { out.append("<path d=\"\(data(p))\"\(r == .evenOdd ? " fill-rule=\"evenodd\"" : "") \(paint)/>") }
   func fill(_ p: CGPath, _ r: CGPathFillRule, _ q: [CGFloat], _ o: CGFloat) { let a = q[3] * o; shape(p, r, "fill=\"\(hex(q))\"" + exact("fill", q) + (a < 0.9995 ? " fill-opacity=\"\(num(a))\"" : "")) }
-  func blend(_ p: CGPath, _ r: CGPathFillRule, _ g: Paint, _ t: CGAffineTransform) {
+  func blend(_ p: CGPath, _ r: CGPathFillRule, _ g: Paint, _ t: CGAffineTransform) { shape(p, r, "fill=\"url(#\(shade(g, t)))\"") }
+  /// Writes a gradient down and gives its name.
+  func shade(_ g: Paint, _ t: CGAffineTransform) -> String {
     let i = id("paint"), kind = g.type == 1 ? "linearGradient" : "radialGradient", at = g.type == 1 ? "x1=\"0\" y1=\"0.5\" x2=\"1\" y2=\"0.5\"" : "cx=\"0.5\" cy=\"0.5\" r=\"0.5\""
     let stops = g.stops.map { s in "<stop offset=\"\(num(s.1, 5))\" stop-color=\"\(hex(s.0))\"" + exact("stop-color", s.0) + (s.0[3] * g.opacity < 0.9995 ? " stop-opacity=\"\(num(s.0[3] * g.opacity))\"" : "") + "/>" }.joined()
-    defs.append("<\(kind) id=\"\(i)\" gradientUnits=\"userSpaceOnUse\" \(at) gradientTransform=\"\(matrix(t))\">\(stops)</\(kind)>"); shape(p, r, "fill=\"url(#\(i))\"")
+    defs.append("<\(kind) id=\"\(i)\" gradientUnits=\"userSpaceOnUse\" \(at) gradientTransform=\"\(matrix(t))\">\(stops)</\(kind)>"); return i
   }
   func picture(_ im: CGImage, _ r: CGRect, _ o: CGFloat) {
     let k = ObjectIdentifier(im), i: String

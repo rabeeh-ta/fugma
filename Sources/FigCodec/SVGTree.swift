@@ -76,7 +76,7 @@ final class SVGStyles {
   /// Many elements have the same name and classes, so what the rules say about those is put together once.
   private var work = 0, ready: [String: (weak: [String: String], strong: [String: String])] = [:]
   /// What a style may say. Everything else has no meaning for a drawing that stands still.
-  private static let known = Set("fill fill-opacity fill-rule stroke stroke-width stroke-opacity stroke-linecap stroke-linejoin stroke-miterlimit stroke-dasharray opacity color display visibility font-family font-size font-weight font-style text-anchor letter-spacing transform transform-origin clip-path clip-rule mask mask-type filter mix-blend-mode stop-color stop-opacity flood-color flood-opacity color-interpolation-filters overflow marker marker-start marker-mid marker-end vector-effect x y width height cx cy r rx ry".split(separator: " ").map(String.init))
+  private static let known = Set("background background-image backdrop-filter -webkit-backdrop-filter fill fill-opacity fill-rule stroke stroke-width stroke-opacity stroke-linecap stroke-linejoin stroke-miterlimit stroke-dasharray opacity color display visibility font-family font-size font-weight font-style text-anchor letter-spacing transform transform-origin clip-path clip-rule mask mask-type filter mix-blend-mode stop-color stop-opacity flood-color flood-opacity color-interpolation-filters overflow marker marker-start marker-mid marker-end vector-effect x y width height cx cy r rx ry".split(separator: " ").map(String.init))
   var isEmpty: Bool { count == 0 }
 
   init(_ css: String) {

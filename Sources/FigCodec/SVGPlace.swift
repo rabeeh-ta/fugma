@@ -67,6 +67,8 @@ extension Scene {
         f.merge(try pointFields(q, .identity).filter { $0.key == "vectorData" }) { $1 }; f["strokeWeight"] = encoded(p.weight); f["strokeJoin"] = encoded(p.join)
         func path(_ c: CGPath, _ odd: Bool, _ style: UInt32) throws -> Data { try rewrite("Path", Data([0]), ["windingRule": encoded(odd ? 1 : 0), "commandsBlob": encoded(keep(Self.record(c, 1))), "styleID": encoded(Int(style))]) }
         if let c = p.fill { f["fillPaints"] = encoded(list: [try paint(c, p.fillShade, k)]); let l = try q.drawing.fills.filter { !$0.path.isEmpty }.map { try path($0.path, $0.evenOdd, $0.style) }; if !l.isEmpty { f["fillGeometry"] = encoded(list: l) } }
+        // Without a fill a layer can still blur what is behind it, inside its outline.
+        else if !v.effects.isEmpty { var back = k.place.inverted(); if let o = p.path.copy(using: &back) { f["fillGeometry"] = encoded(list: [try path(o, p.evenOdd, 0)]) } }
         if let c = p.stroke { f["strokePaints"] = encoded(list: [try paint(c, p.strokeShade, k)]); f["strokeAlign"] = encoded(0); if p.cap != 0 { f["strokeCap"] = encoded(p.cap) }; if p.miter != 4 { f["miterLimit"] = encoded(p.miter) }
           if !p.dash.isEmpty { f["dashPattern"] = encoded(list: p.dash.map { encoded($0) }) }; if let l = q.drawing.stroke, !l.isEmpty { f["strokeGeometry"] = encoded(list: [try path(l, false, 0)]) } } }
       f["guid"] = encoded(guid: id); f["phase"] = Data([0]); f["parentIndex"] = parentField(home, key); let t = try typeID(type); f["type"] = encoded(t); f["name"] = encoded(text: name); f["visible"] = on
@@ -79,7 +81,7 @@ extension Scene {
   /// One colour, or a gradient with its handles where the drawing has them.
   private func paint(_ c: [CGFloat], _ g: SVGDrawing.Shade?, _ k: Spot) throws -> Data {
     var f: [String: Data?] = ["opacity": encoded(c[3]), "visible": Data([1]), "blendMode": encoded(1)]; let z = k.size, back = k.place.inverted(); func part(_ p: CGPoint) -> CGPoint { let q = p.applying(back); return CGPoint(x: q.x / z.width, y: q.y / z.height) }
-    if let g, z.width > 0.01, z.height > 0.01 { var h = GradientLine(Paint()); h.from = part(g.from); h.to = part(g.to); h.side = part(g.side); let type = g.radial ? 2 : 1
+    if let g, z.width > 0.01, z.height > 0.01 { var h = GradientLine(Paint()); h.from = part(g.from); h.to = part(g.to); h.side = part(g.side); let type = g.kind ?? (g.radial ? 2 : 1)
       if let t = h.transform(type) { f["type"] = encoded(type); f["transform"] = matrix(t); f["stops"] = encoded(list: g.stops.map { encoded($0.0[0], $0.0[1], $0.0[2], $0.0[3], $0.1) }); return try rewrite("Paint", Data([0]), f) } }
     f["type"] = encoded(0); f["color"] = encoded(c[0], c[1], c[2], 1); return try rewrite("Paint", Data([0]), f) }
 

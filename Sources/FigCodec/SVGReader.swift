@@ -83,7 +83,7 @@ final class SVGReader {
     case "use": l = try use(e, pen)
     case "image": l = try image(e, pen)
     case "text": l = try text(e, pen)
-    case "foreignObject": left.insert("web content"); return []
+    case "foreignObject": guard let k = try web(e, pen) else { left.insert("web content"); return [] }; l = k
     default: guard Self.shapeTags.contains(e.tag) else { left.insert(e.tag); return [] }; l = try shape(e, pen) }
     return try dress(l, e, pen) }
   private func visit(_ e: SVGElement) throws { visits += 1; work += e.long; if visits > Self.mostVisits || work > Self.mostWork { throw SVGTree.tooLarge } }
@@ -116,6 +116,19 @@ final class SVGReader {
     if l.count == 1 { if let n = e.a["id"], !n.isEmpty { l[0].name = String(n.prefix(200)) }; return l }; return l.isEmpty ? [] : [group(e.a["id"] ?? t.a["id"], l, pen)] }
 
   // MARK: What is drawn
+
+  /// A piece of a web page that is only an empty box with a gradient around its middle, or one that blurs what is behind it. Anything else is left out.
+  private func web(_ e: SVGElement, _ pen: Pen) throws -> [SVGLayer]? {
+    func n(_ k: String, _ whole: CGFloat) -> CGFloat { SVGValue.length(e[k], font: pen.size, whole: whole) ?? 0 }
+    let r = CGRect(x: n("x", pen.view.width), y: n("y", pen.view.height), width: n("width", pen.view.width), height: n("height", pen.view.height)), kids = e.kids.filter { $0.tag != "#text" }
+    guard !pen.hidden, !pen.clipping, r.width > 0, r.height > 0, kids.count == 1, case let box = tree.look(kids[0]), box.tag == "div", box.kids.allSatisfy({ $0.tag == "#text" && $0.text.allSatisfy(\.isWhitespace) }), let found = SVGWeb.read(box, r, pen.color) else { return nil }
+    try count(); var at = pen.at, path = CGPath(rect: r, transform: nil), odd = false; let turn = SVGValue.turn(pen.at)
+    if let c = box["clip-path"], c != "none" { guard let k = SVGValue.link(c).flatMap({ tree.find("#" + $0) }), k.tag == "clipPath", k.kids.filter({ $0.tag != "#text" }).count == 1, let one = k.kids.first(where: { $0.tag != "#text" }).map(tree.look), let p = outline(one, pen) else { return nil }
+      var to = (one["transform"].map { SVGValue.transform($0) } ?? .identity).concatenating(k["transform"].map { SVGValue.transform($0) } ?? .identity).concatenating(CGAffineTransform(translationX: r.minX, y: r.minY)); path = p.copy(using: &to) ?? path; odd = one["clip-rule"] == "evenodd" }
+    guard let placed = path.copy(using: &at) else { return nil }; var piece = SVGDrawing.Piece(path: placed, name: "Vector", fill: nil, stroke: nil, weight: pen.scale, cap: 0, join: 0, evenOdd: odd)
+    switch found {
+    case .shade(var g, let c): g.from = g.from.applying(pen.at); g.to = g.to.applying(pen.at); g.side = g.side.applying(pen.at); piece.fill = [c[0], c[1], c[2], 1]; piece.fillShade = g; return [SVGLayer("Vector", .shape(piece), turn)]
+    case .blur(let v): var f = Effect.plain; f.type = 3; f.radius = v * 2 * pen.scale; f.visible = true; let l = SVGLayer("Vector", .shape(piece), turn); l.effects = [f]; return [l] } }
 
   private func shape(_ e: SVGElement, _ pen: Pen) throws -> [SVGLayer] {
     guard !pen.hidden, let path = outline(e, pen), !path.isEmpty else { return [] }; var at = pen.at

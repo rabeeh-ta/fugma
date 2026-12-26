@@ -57,7 +57,9 @@ final class ShareOut: NSObject {
         color.pick = { k in now { $0.profile = kinds[k] } }; l.append(Setting("Color profile", color, wide: 128))
         if s.format != .pdf, !page { tick("Ignore overlapping layers", s.alone, "Leaves out other layers that overlap this one") { $0.alone = $1 } }
         if s.format != .pdf, words { tick("Include bounding box", s.box, "As large as the box of the text, not only its letters") { $0.box = $1 } }
-        if s.format == .svg { tick("Include “id” attribute", s.ids, "Every part carries the name of its layer") { $0.ids = $1 } }
+        if s.format == .svg { tick("Include “id” attribute", s.ids, "Every part carries the name of its layer") { $0.ids = $1 }
+          tick("Outline text", s.outline, "Letters become shapes and look the same everywhere. Without it words stay words, and need their font where the file is opened") { $0.outline = $1 }
+          tick("Simplify stroke", s.simple, "Strokes inside or outside become plain shapes. Without it they stay strokes, twice as wide, with a mask that hides half") { $0.simple = $1 } }
         return l }
       for b in [set, away] { b.widthAnchor.constraint(equalToConstant: 24).isActive = true }; let two = Group.pair(size, kind); two.setContentHuggingPriority(.init(1), for: .horizontal)
       let r = NSStackView(views: [two, set, away]); r.distribution = .fill; r.spacing = 4; return r }

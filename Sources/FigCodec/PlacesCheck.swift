@@ -33,6 +33,10 @@ extension Scene {
   /// Takes away what says which variant an instance in this one shows, so that only its variable does, the way Figma leaves it where a mode decides: with the sizes and places of the layers there.
   public func leaveVariantToVariable(in n: Node) throws -> Bool {
     var hit = false; _ = try step { s in note(n, s); try relist(n.index) { a, _ in for i in a.indices where try fields("NodeChange", a[i].data)["overriddenSymbolID"] != nil { a[i].data = try rewrite("NodeChange", a[i].data, ["overriddenSymbolID": nil as Data?]); hit = true } }; let l = below(n).filter { $0.nearest !== n && $0.p.size != nil }; try writeInside(n, l); try renew(n) }; return hit }
+  /// The fields of the first export setting of a layer that are a yes or a no, as they are written.
+  public func exportFieldsForTests(_ n: Node) throws -> [String: String] {
+    let def = doc.schema.index["NodeChange"].flatMap { d in doc.schema.defs[d].fields.first { $0.name == "exportSettings" } }.map { doc.schema.defs[$0.type].name } ?? "ExportSettings"; guard let one = try items(def, own(n.index)["exportSettings"]).first else { return [:] }
+    return try fields(def, one).filter { $0.value.count == 1 }.mapValues { "\($0[$0.startIndex])" } }
   public func stuckForTests(_ m: TextModel) -> String? { stuck(nil, m, []) }
 }
 extension TextModel { public func kindForTests(_ i: Int) -> Int { para(i).kind } }

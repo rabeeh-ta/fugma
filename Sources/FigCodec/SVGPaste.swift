@@ -9,7 +9,7 @@ public final class SVGDrawing: @unchecked Sendable {
     /// A gradient that takes the place of the colour, and words that take the place of the outline.
     public var fillShade: Shade?, strokeShade: Shade?, words: Words?, dash: [CGFloat] = [], miter: CGFloat = 4 }
   /// A gradient with its handles where they are in the drawing.
-  public struct Shade { public var radial: Bool, stops: [([CGFloat], CGFloat)], from: CGPoint, to: CGPoint, side: CGPoint }
+  public struct Shade { public var radial: Bool, stops: [([CGFloat], CGFloat)], from: CGPoint, to: CGPoint, side: CGPoint, kind: Int? = nil }     // `kind`: 3 turns around the middle, 4 spreads as a diamond
   /// One line of words. `at` brings its start on the baseline into the drawing.
   public struct Words { public var text: String, families: [String], size: CGFloat, weight: Int, italic: Bool, anchor: Int, spacing: CGFloat, at: CGAffineTransform }
   /// `skipped`: what was left out, in words.

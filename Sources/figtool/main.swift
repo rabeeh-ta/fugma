@@ -119,6 +119,8 @@ if a.count > 2, a[2] == "followsurvey" { try followSurvey(URL(fileURLWithPath: a
 if a.count > 2, a[2] == "scaledtest" { exit(try scaledTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "insidelines" { exit(try insideLines(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 4, a[2] == "dragtime" { try dragTime(URL(fileURLWithPath: a[1]), page: Int(a[3])!, Int(a[4])!, steps: a.count > 5 ? Int(a[5]) ?? 40 : 40); exit(0) }
+if a.count > 2, a[2] == "svgoutsurvey" { exit(try svgOutSurvey(URL(fileURLWithPath: a[1]), most: a.count > 3 ? Int(a[3]) ?? 12 : 12) ? 0 : 1) }
+if a.count > 2, a[2] == "svgouttest" { exit(try svgOutTest(URL(fileURLWithPath: a[1]), keep: a.count > 3 ? URL(fileURLWithPath: a[3]) : nil) ? 0 : 1) }
 if a.count > 4, a[2] == "shows" { try showsLayer(URL(fileURLWithPath: a[1]), page: Int(a[3])!, Int(a[4])!); exit(0) }
 if a.count > 3, a[2] == "dragmany" { try dragMany(URL(fileURLWithPath: a[1]), Int(a[3])!, steps: a.count > 4 ? Int(a[4]) ?? 60 : 60); exit(0) }
 if a.count > 2, a[2] == "rest" { exit(try restSweep(URL(fileURLWithPath: a[1]), seed: a.count > 3 ? UInt64(a[3]) ?? 1 : 1) ? 0 : 1) }

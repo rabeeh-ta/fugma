@@ -5,7 +5,8 @@ extension Painter {
   /// Colours turning around the middle, or spreading from it as a diamond. The coordinates are those of the gradient, 0 to 1.
   func turning(_ g: CGGradient, _ c: CGContext) { CGContextDrawConicGradient(c, g, CGPoint(x: 0.5, y: 0.5), 0) }
   func diamond(_ g: CGGradient, _ c: CGContext) {
-    let far: CGFloat = 1000, m = CGPoint(x: 0.5, y: 0.5)
+    // Turned quarters share some dots along their edges. Those are drawn over, not on top of each other, or dark lines would show where light gets through the colors.
+    let far: CGFloat = 1000, m = CGPoint(x: 0.5, y: 0.5); c.beginTransparencyLayer(auxiliaryInfo: nil); c.setBlendMode(.copy); defer { c.endTransparencyLayer() }
     for (x, y) in [(1, 1), (-1, 1), (-1, -1), (1, -1)] as [(CGFloat, CGFloat)] {
       c.saveGState(); c.setShouldAntialias(false); c.clip(to: CGRect(x: x > 0 ? m.x : m.x - far, y: y > 0 ? m.y : m.y - far, width: far, height: far))
       // Along the diagonal of a quarter, so that lines of one colour run from one corner of the diamond to the next.
