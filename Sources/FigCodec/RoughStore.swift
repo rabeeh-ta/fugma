@@ -2,7 +2,9 @@ import Foundation
 import CoreGraphics
 
 /// What can be changed about a line's look, see Rough. nil takes the look away.
-public enum RoughChange { case drawn((frequency: CGFloat, wiggle: CGFloat, smoothen: CGFloat)?), widths([Rough.Stop]?), trim(CGFloat, CGFloat), brush(GUID?), scatter(Rough.Scatter), backward(Bool), again, seed(UInt64) }
+public enum RoughChange { case drawn((frequency: CGFloat, wiggle: CGFloat, smoothen: CGFloat)?), widths([Rough.Stop]?), trim(CGFloat, CGFloat), brush(GUID?), scatter(Rough.Scatter), backward(Bool), again, seed(UInt64)
+  /// A brush with all that belongs to it at once, so that the line is worked out only one time.
+  case laid(brush: GUID, scatter: Rough.Scatter?, backward: Bool, seed: UInt64?) }
 
 extension Reader {
   /// A number of up to 64 bits.
@@ -72,6 +74,7 @@ extension Scene {
     case .scatter(let s): try need("scatterStrokeSettings"); return ["scatterStrokeSettings": try encode(s)]
     case .backward(let on): try need("stretchStrokeSettings"); return ["stretchStrokeSettings": try rewrite("StretchStrokeSettings", Data([0]), ["orientation": encoded(on ? backwards : 1 - backwards)])]
     case .again: try need("strokeSeed"); return ["strokeSeed": seed()]
+    case .laid(let g, let s, let back, let seed): var ch = try fields(n, .brush(g)); if let s, ch["scatterStrokeSettings"].flatMap({ $0 }) != nil { ch["scatterStrokeSettings"] = try encode(s) }; if back, ch["stretchStrokeSettings"].flatMap({ $0 }) != nil { ch.merge(try fields(n, .backward(true))) { $1 } }; if let seed { ch.merge(try fields(n, .seed(seed))) { $1 } }; return ch
     case .seed(let v): try need("strokeSeed"); var w = Writer(); w.long(v); return ["strokeSeed": w.d] } }
   private func points(forWidths n: Node) throws -> Shape? { n.p.type == "VECTOR" ? try shape(n.index) : nil }
   private func seed() -> Data { var w = Writer(); w.long(UInt64(UInt32.random(in: 1...UInt32.max))); return w.d }

@@ -53,10 +53,10 @@ extension Scene {
     let n = try create(Settled(s), in: parent, pen: pen); if l.join == 0, l.miter != 4 { try edit(n, .shape(.miter(Miter.angle(l.miter)))) }; if !plain { try edit(n, .shape(.cap(l.cap))) }
     if let d = l.drawn, d.count == 3 { try edit(n, .shape(.rough(.drawn((frequency: d[0], wiggle: d[1], smoothen: d[2]))))) }
     else if let b = brush(for: l) {
-      _ = try paint([n], brush: b.id, own: b.own); if l.backward { try edit(n, .shape(.rough(.backward(true)))) }
-      if let m = l.marks, m.count == 5, rough(n)?.scatter != nil { var t = Rough.Scatter(); t.gap = m[0]; t.wiggle = m[1]; t.turn = m[2]; t.rotation = m[3]; t.sizes = m[4]; try edit(n, .shape(.rough(.scatter(t)))) } }
+      let g = try b.own.map { k -> GUID in var id: GUID = 0; _ = try step { s in id = try addBrush(k, s) }; return id } ?? b.id!; var t: Rough.Scatter?; if let m = l.marks, m.count == 5 { var x = Rough.Scatter(); (x.gap, x.wiggle, x.turn, x.rotation, x.sizes) = (m[0], m[1], m[2], m[3], m[4]); t = x }
+      try edit(n, .shape(.rough(.laid(brush: g, scatter: t, backward: l.backward, seed: seed)))) }
     else { if !l.dash.isEmpty { try edit(n, .look(.dash(l.dash))) }; if !l.stops.isEmpty, l.stops.allSatisfy({ $0.count == 3 }), !s.net.forks { try edit(n, .shape(.rough(.widths(l.stops.map { .init(at: $0[0], up: $0[1], down: $0[2]) })))) } }
-    if let seed, rough(n)?.seed != nil { try edit(n, .shape(.rough(.seed(seed)))) }
+    if let seed, let r = rough(n)?.seed, r != seed { try edit(n, .shape(.rough(.seed(seed)))) }
     return n }
   /// How a line with this look is painted before it is in the file.
   public func sketch(_ l: PenLook, seed: UInt64) -> StrokeLook {

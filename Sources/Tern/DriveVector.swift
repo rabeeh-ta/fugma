@@ -11,7 +11,7 @@ extension Driver {
     case "pmods": editor.points?.held(f)
     case "pdown": editor.points?.down(at(0), f, w.contains("twice") ? 2 : 1)
     case "pmove": editor.points?.dragged(at(0), f)
-    case "pup": editor.points?.up(at(0), f)
+    case "pup": let t = CACurrentMediaTime(); editor.points?.up(at(0), f); if w.contains("time") { log += String(format: "   letting go %.1f ms\n", (CACurrentMediaTime() - t) * 1000) }
     case "pspace":     // pspace down | up: the space bar, held or let go
       if let e = NSEvent.keyEvent(with: w.last == "up" ? .keyUp : .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: editor.window.windowNumber, context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49) { send(e) }
     case "pbox":
@@ -46,7 +46,7 @@ extension Driver {
       log += "   \(editor.points?.builder.made.map { "\($0.parts.count) parts" } ?? "no parts yet"), over \(editor.points?.builder.over.map { "\($0)" } ?? "nothing"), found in \(String(format: "%.1f", BuildWork.finding)) ms, put in the file in \(String(format: "%.1f", BuildWork.landing)) ms, open \(editor.points.map { p in p.parts.map { "\($0.node?.p.name ?? "-") \($0.shape.net.points.count) points \($0.shape.net.areas.count) regions" }.joined(separator: ", ") } ?? "nothing"), layers \(editor.kids(editor.canvas.page).map { $0.p.name ?? "" }.joined(separator: ", "))\n"
     case "pwave":     // pwave x y wide high [n] [hold]: draws a wave with the tool in hand, in n small moves; with hold the button stays down
       guard let p = editor.points, v.count > 3 else { return true }; let n = v.count > 4 ? Int(v[4]) : 120; func at(_ i: Int) -> CGPoint { let t = CGFloat(i) / CGFloat(n); return CGPoint(x: v[0] + t * v[2], y: v[1] + sin(t * 7) * v[3]) }
-      p.down(at(0), f); var slow = 0.0; for i in 1...n { let t = CACurrentMediaTime(); p.dragged(at(i), f); slow = max(slow, (CACurrentMediaTime() - t) * 1000); RunLoop.current.run(until: Date().addingTimeInterval(0.004)) }; if !w.contains("hold") { p.up(at(n), f) }; log += String(format: "   wave of %d moves, slowest %.2f ms\n", n, slow)
+      p.down(at(0), f); var all: [Double] = []; for i in 1...n { let t = CACurrentMediaTime(); p.dragged(at(i), f); all.append((CACurrentMediaTime() - t) * 1000); RunLoop.current.run(until: Date().addingTimeInterval(0.004)) }; if !w.contains("hold") { p.up(at(n), f) }; all.sort(); log += String(format: "   wave of %d moves: middle %.2f, 99 of 100 under %.2f, slowest %.2f ms\n", n, all[n / 2], all[n * 99 / 100], all[n - 1])
     case "pwet":     // what the pencil or the brush paints while it moves, and what the next line will be
       let p = editor.points, k = p?.tool.kind ?? .pencil, l = editor.engine.map { PenStroke.look(k, in: $0) }; log += "   ink \(p?.wet.shows == true ? "shows, \(p!.wet.layer.path!.boundingBoxOfPath.integral)" : "none"), worked out in \(String(format: "%.1f", WetInk.slowest)) ms, main thread \(String(format: "%.2f", WetInk.held)) ms, cut to \((p?.wet.layer.mask as? CAShapeLayer)?.path.map { "\($0.boundingBoxOfPath.integral)" } ?? "nothing"); next \(k): \(l?.brush ?? "no brush") \(l?.weight ?? 0) \(l?.color.map { "\($0)" } ?? "own color")\(l?.backward == true ? " backward" : "")\(l?.marks.map { " \($0)" } ?? "")\n"
     case "pstops":     // the width points of the open shapes, the chosen ones marked, and what is under the pointer
