@@ -312,8 +312,7 @@ final class PointEditor: NSView {
     if straight { runs[k].points = [runs[k].points[0], p] } else { guard hypot(q.x - p.x, q.y - p.y) * canvas.zoom >= 1.5 else { show(); return }; runs[k].points.append(p) }; show() }
   private func drawn() {
     defer { runs = []; wet.dry(self); show() }; let all = runs.flatMap(\.points), ruled = runs.contains { $0.straight && $0.points.count > 1 }; guard moved, all.count > (ruled ? 1 : 2) else { return }
-    let slack = 1.5 / canvas.zoom, t = home.toPage.inverted(), shut = hypot(all[0].x - all.last!.x, all[0].y - all.last!.y) * canvas.zoom < 10 && (all.count > 12 || ruled && runs.count > 1)
-    var net = Network(runs: runs, slack: slack); guard !net.pieces.isEmpty else { return }; if shut, net.pieces.count > 1 { let a = 0, b = net.points.count - 1; net.join(b, to: a) }
+    let t = home.toPage.inverted(); var net = Network(hand: runs, zoom: canvas.zoom); guard !net.pieces.isEmpty else { return }
     net.transform(t); var s = Shape(); s.net = net; s.look.cap = 1; s.look.join = 2; let q = OpenShape(nil); q.shape = s; q.toPage = home.toPage; q.toOwn = t; parts = [q]; active = 0; latest = 0; commit() }
 
   // MARK: Changing

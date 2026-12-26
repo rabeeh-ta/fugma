@@ -10,7 +10,7 @@ func brushDrawTest(_ dir: URL) throws -> Bool {
   try Blank.write(to: u); let g = try Engine(u), s = g.scene, page = try s.page(0); defer { g.stop() }; s.shown = page; let black: [CGFloat] = [0, 0, 0, 1]
   /// A line drawn by hand: a wave, a little uneven.
   func hand(_ y: CGFloat, _ x: CGFloat = 0) -> [CGPoint] { (0...160).map { i in let t = CGFloat(i) / 160; return CGPoint(x: x + t * 420, y: y + sin(t * 7) * 38 + sin(t * 61) * 0.7) } }
-  func draw(_ l: PenLook, _ p: [CGPoint], in home: Node, seed: UInt64) throws -> (Node, Network, Step) { let net = Network(runs: [(p, false)], slack: 1.5); var q = Shape(), n: Node!; q.net = net; q.net.transform(home.toPage.inverted()); let st = try s.recorded { n = try s.draw(Settled(q), in: home, look: l, ink: black, seed: seed) }; return (n, net, st) }
+  func draw(_ l: PenLook, _ p: [CGPoint], in home: Node, seed: UInt64) throws -> (Node, Network, Step) { let net = Network(hand: [(p, false)], zoom: 1); var q = Shape(), n: Node!; q.net = net; q.net.transform(home.toPage.inverted()); let st = try s.recorded { n = try s.draw(Settled(q), in: home, look: l, ink: black, seed: seed) }; return (n, net, st) }
   func pick(_ name: String) -> BrushChoice { s.brushChoices().first { $0.name == name }! }
 
   // The start
@@ -27,6 +27,12 @@ func brushDrawTest(_ dir: URL) throws -> Bool {
 
   // Chance starts from the number that was shown
   do { var l = PenLook(12); l.take(pick("Confetti")); let (n, net, st) = try draw(l, hand(0), in: page, seed: 5); check("another number is another line", s.apartForTests(n, net, l, seed: 6) > 0.2, "\(s.apartForTests(n, net, l, seed: 6))"); _ = s.revert(st, g.archive) }
+
+  // A line that comes back to its start closes, on the way and in the file
+  for name in ["Ink", "Rope", "Comet", "Dots", "Stars"] { var l = PenLook(14); l.take(pick(name)); let loop = (0...120).map { i -> CGPoint in let a = CGFloat(i) / 120 * 2 * .pi; return CGPoint(x: 300 + cos(a) * 140, y: 200 + sin(a) * 90 + (i == 120 ? 5 : 0)) }, (n, net, st) = try draw(l, loop, in: page, seed: 31), d = s.apartForTests(n, net, l, seed: 31)
+    check("\(name): a loop is closed", try net.ends.isEmpty && s.points(of: n).net.ends.isEmpty); check("\(name): a loop lands as it showed", d < 0.03, "\(d)"); _ = s.revert(st, g.archive) }
+  do { let near = Network(hand: [(hand(0), false)], zoom: 1), three = [CGPoint(x: 0, y: 0), CGPoint(x: 90, y: 0), CGPoint(x: 50, y: 80), CGPoint(x: 2, y: 3)]; check("a wave stays open", near.ends.count == 2)
+    let ruled = Network(hand: Swift.zip(three, three.dropFirst()).map { ([$0, $1], true) }, zoom: 1); check("three straight parts close too", ruled.ends.isEmpty && ruled.pieces.count == 3, "\(ruled.pieces.count)"); check("not when it ends further off", !Network(hand: Swift.zip(three, three.dropFirst()).map { ([$0, $1], true) }, zoom: 4).ends.isEmpty) }
 
   // A brush of which the file has only the points
   do { var l = PenLook(12); l.take(pick("Leaf")); let (n, net, _) = try draw(l, hand(0), in: page, seed: 5), id = s.allBrushes()[0].id; try s.bareBrushForTests(id); let d = s.apartForTests(n, net, l, seed: 5); check("drawn from its points", d < 0.02, "\(d)"); _ = try s.delete([n]) }

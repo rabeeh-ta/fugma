@@ -36,6 +36,10 @@ extension Network {
     return l.indices.map { i in (piece: l[i].piece, starts: l[i].starts, side: i == first ? Float(1) : Float(-1)) } }
 
   /// A line of the pencil. Each part begins where the one before it ended; a straight one stays a single straight piece.
+  /// The line of a pencil or a brush, looked at with this zoom: what shows while it is drawn and what lands in the file. One that comes back to where it began is closed.
+  public init(hand runs: [(points: [CGPoint], straight: Bool)], zoom: CGFloat) {
+    self.init(runs: runs, slack: 1.5 / zoom); let all = runs.flatMap(\.points), ruled = runs.contains { $0.straight && $0.points.count > 1 }; guard pieces.count > 1, let a = all.first, let b = all.last else { return }
+    if hypot(a.x - b.x, a.y - b.y) * zoom < 10, all.count > 12 || ruled && runs.count > 1 { join(points.count - 1, to: 0) } }
   public init(runs: [(points: [CGPoint], straight: Bool)], slack: CGFloat) {
     self.init()
     for r in runs { guard let a = r.points.first, let b = r.points.last, r.straight ? a != b : r.points.count > 1 else { continue }

@@ -19,8 +19,8 @@ final class WetInk {
   private static func view(_ p: PointEditor) -> CGAffineTransform { CGAffineTransform(translationX: -p.canvas.origin.x, y: -p.canvas.origin.y).concatenating(.init(scaleX: p.canvas.zoom, y: p.canvas.zoom)) }
   /// The line has grown.
   func follow(_ p: PointEditor) {
-    guard let ink = look else { return }; if busy { wanted = true; return }; let runs = p.runs, at = turn, slack = 1.5 / p.canvas.zoom; var t = Self.view(p); guard runs.reduce(0, { $0 + $1.points.count }) > 1 else { return }; busy = true; wanted = false
-    p.side.async { let t0 = CACurrentMediaTime(), one = CGSize(width: 1, height: 1), path = Network(runs: runs, slack: slack).stroke(one, ink).flatMap { $0.copy(using: &t) }, ms = (CACurrentMediaTime() - t0) * 1000
+    guard let ink = look else { return }; if busy { wanted = true; return }; let runs = p.runs, at = turn, zoom = p.canvas.zoom; var t = Self.view(p); guard runs.reduce(0, { $0 + $1.points.count }) > 1 else { return }; busy = true; wanted = false
+    p.side.async { let t0 = CACurrentMediaTime(), one = CGSize(width: 1, height: 1), path = Network(hand: runs, zoom: zoom).stroke(one, ink).flatMap { $0.copy(using: &t) }, ms = (CACurrentMediaTime() - t0) * 1000
       DispatchQueue.main.async { [weak self, weak p] in guard let self else { return }; busy = false; guard at == turn, let p else { return }; let t1 = CACurrentMediaTime(), was = shows; layer.path = path; if !was { p.next.path = nil }; Self.slowest = max(Self.slowest, ms); Self.held = max(Self.held, (CACurrentMediaTime() - t1) * 1000); if wanted { follow(p) } } } }
   func wipe() { turn += 1; look = nil; layer.path = nil; layer.mask = nil; wanted = false }
   /// The line is in the file now. This one stays until the canvas shows that.
