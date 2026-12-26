@@ -21,6 +21,12 @@ extension Refusal { public static let centred = Refusal(message: "Brush and hand
 final class CentredLines: @unchecked Sendable {
   private let door = NSLock(); private var known: [Int: Int] = [:], paths: [CGPath] = []; private static let first = -1000
   func path(_ id: Int) -> CGPath? { door.lock(); defer { door.unlock() }; let i = Self.first - id; return paths.indices.contains(i) ? paths[i] : nil }
+  private var stretched: [String: Int] = [:]
+  /// An outline that is wider or higher for the look alone.
+  func scaled(_ g: PathRef, _ kx: CGFloat, _ ky: CGFloat, _ s: Scene) -> PathRef {
+    let k = "\(g.blob) \((kx * 10000).rounded()) \((ky * 10000).rounded())"; var out = g; door.lock(); if let i = stretched[k] { door.unlock(); out.blob = i; return out }; door.unlock()
+    var t = CGAffineTransform(scaleX: kx, y: ky); guard let p = s.outline(g.blob)?.copy(using: &t) else { return g }
+    door.lock(); defer { door.unlock() }; out.blob = Self.first - paths.count; paths.append(p); stretched[k] = out.blob; return out }
   /// What stands for this stored outline. The stored one itself when there was nothing to change.
   func stand(for blob: Int, _ make: () -> CGPath?) -> Int {
     door.lock(); if let k = known[blob] { door.unlock(); return k }; door.unlock(); let p = make()

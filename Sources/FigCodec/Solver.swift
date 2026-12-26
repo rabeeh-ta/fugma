@@ -238,6 +238,8 @@ public final class Solver {
     return a == 1 ? free / 2 : a == 2 ? free : a == 3 && own != 3 ? line - base(k) : 0 }
   private func seat(_ k: Kid, _ o: CGPoint) -> Seat { let t = k.node.p.transform ?? .identity; return Seat(node: k.node, size: k.size, at: CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: o.x - k.box.minX, ty: o.y - k.box.minY), w: k.w, h: k.h) }
   /// Layers placed by hand follow the frame's sides, as in an ordinary frame.
+  /// Where the layers of an ordinary frame go that was put in order at size `a` and is as large as `b` now.
+  func fitted(_ n: Node, from a: CGSize, to b: CGSize) -> [Seat] { loose(n, n.children, from: a, to: b) }
   func held(_ n: Node, _ a: CGSize, _ b: CGSize) -> [Seat] { loose(n, n.children.filter { $0.p.absolute == true }, from: a, to: b) }
   /// How far down the first line of text sits.
   private func base(_ k: Kid) -> CGFloat { line(k.node) ?? k.box.height }

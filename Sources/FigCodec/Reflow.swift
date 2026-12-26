@@ -147,6 +147,11 @@ extension Scene {
 
   // MARK: Outlines
   /// Shapes keep their outline as points, so it has to grow with them. Lines around the shape are stretched along.
+  /// The same for the look alone, without anything new in the file: another mode, or a variable that was changed.
+  func stretchLook(_ n: Node, from a: CGSize, to b: CGSize) {
+    guard n.p.fillGeo != nil || n.p.strokeGeo != nil else { return }; let kx = a.width > 0 ? b.width / a.width : 1, ky = a.height > 0 ? b.height / a.height : 1; guard abs(kx - 1) + abs(ky - 1) > 1e-6 else { return }
+    if abs(kx - ky) < 1e-4 * max(kx, ky) { n.p.geoScale = (n.p.geoScale ?? 1) * kx } else { n.p.fillGeo = n.p.fillGeo?.map { centres.scaled($0, kx, ky, self) }; n.p.strokeGeo = n.p.strokeGeo?.map { centres.scaled($0, kx, ky, self) } }
+    n.dirty() }
   func stretch(_ n: Node, from a: CGSize, to b: CGSize, _ s: Step) throws {
     let kx = a.width > 0 ? b.width / a.width : 1, ky = a.height > 0 ? b.height / a.height : 1
     func grown(_ l: [PathRef]?) -> [PathRef]? { l?.map { r in guard let d = outline(r.blob, kx, ky) else { return r }; var q = r; q.blob = addBlob(d, s); return q } }

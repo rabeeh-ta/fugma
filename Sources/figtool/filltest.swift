@@ -24,7 +24,7 @@ final class LayoutBench {
     var o = String(repeating: " ", count: deep) + "\(n.p.type ?? "")\(n.isGroup ? " group" : "") \(n.p.name ?? "") \(f(t.tx)),\(f(t.ty)) \(f(z.width))x\(f(z.height)) \(n.sizing(0))/\(n.sizing(1)) stack \(n.p.stack ?? 0) gap \(n.p.gap ?? 0) pads \(n.pads) main \(c?.alignMain ?? 0) cross \(c?.alignCross ?? 0) wrap \(c?.wrap ?? false) between \(n.rowGap) spread \(c?.spread ?? 0) lines \(c?.borders ?? false) new \(c?.version ?? 0)\(n.p.absolute == true ? " free" : "")\(n.p.visible == false ? " hidden" : "") spans \(n.spans)"
     if n.isGrid { o += " columns \(n.gridColumns.map { "\($0.kind)\(f($0.value))" }) rows \(n.gridRows.map { "\($0.kind)\(f($0.value))" }) auto \(n.gridAutoRows) flowing \(n.gridFlows)" }
     if n.parent?.isGrid == true, let q = Lattice.cells(n.parent!).first(where: { $0.node === n })?.cell { o += " cell \(q.row),\(q.column)" }
-    if n.p.type == "TEXT", let m = try? s.textModel(n) { o += " letters \(m.ids) look \(m.raw.keys.sorted()) \(m.raw.values.map(\.count).sorted())" }
+    if n.p.type == "TEXT", let m = try? s.textModel(n) { o += " letters \(m.ids.allSatisfy { $0 == 0 } ? [] : m.ids) look \(m.raw.keys.sorted()) \(m.raw.values.map(\.count).sorted())" }
     if let l = n.p.fills, !l.isEmpty { o += " painted \(l.map { $0.color.map { String(format: "%.2f", $0) }.joined(separator: " ") })" }
     return o + "\n" + n.children.map { look($0, deep + 1) }.joined() }
   /// A change that has to be there, be written as it is shown, go away with one undo and come back.

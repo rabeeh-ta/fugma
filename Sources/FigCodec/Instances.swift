@@ -102,7 +102,7 @@ extension Scene {
     // From the nearest copy out: the outermost has the last word. New paint takes the place of an old style.
     var path = [try key(n)], around: [(at: Node, path: [GUID], f: [String: Data])] = [], k = n.nearest
     while let c = k { around.append((c, path, try own(c.index))); path.insert(try key(c), at: 0); k = c.insideInstance ? c.nearest : nil }
-    for a in around { for e in try overrides(a.f) where e.path == a.path { let g = try fields("NodeChange", e.data)
+    for a in around { for e in try overrides(a.f) where e.path == a.path { var g = try fields("NodeChange", e.data); g.merge(try supplied(g, base: f)) { a, _ in a }
       if g["fillPaints"] != nil { f["styleIdForFill"] = nil }; if g["strokePaints"] != nil { f["styleIdForStrokeFill"] = nil }; for (k, v) in g where !["guidPath", "overrideLevel", "componentPropAssignments"].contains(k) { f[k] = v } } }
     if let d = linked(n, "TEXT_DATA"), let near = around.first, let t = try assigned(near.at, d).flatMap(words) { f["textData"] = t }
     if drawn { for a in around { for e in try derived(a.f) where e.path == a.path { for (k, v) in try fields("NodeChange", e.data) where k != "guidPath" && !Self.worked.contains(k) { f[k] = v } } } }
@@ -116,7 +116,7 @@ extension Scene {
     if let a = number(f["size"]), let b = number(out["size"]), a != b { out["fillGeometry"] = nil; out["strokeGeometry"] = nil }
     let names = try selves(s)
     // New paint, also none at all, takes the place of the component's style, as in `merged` and when drawing.
-    for e in try overrides(f) where names.contains(e.path) { let g = try fields("NodeChange", e.data)
+    for e in try overrides(f) where names.contains(e.path) { var g = try fields("NodeChange", e.data); g.merge(try supplied(g, base: out)) { a, _ in a }
       for (p, st) in [("fillPaints", "styleIdForFill"), ("strokePaints", "styleIdForStrokeFill")] where g[p] != nil { out[st] = nil }
       for (k, v) in g where !["guidPath", "overrideLevel", "size", "name", "visible"].contains(k) { out[k] = v } }
     // Up to here in the component's measure. A scaled copy's record has the lengths it is drawn with.

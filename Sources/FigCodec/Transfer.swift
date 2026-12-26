@@ -248,7 +248,7 @@ extension Scene {
     for r in c.records {
       var ch: [String: Data?] = ["overrideKey": nil as Data?, "componentPropRefs": nil as Data?, "sectionStatusInfo": nil as Data?]; p.picks = around[r.head.guid] ?? [:]
       for (k, d) in try maps(steady(r.bytes, r.head)) { ch[k] = .some(try unowned(d)); if modes.any { let l = try stale(d, p.picks); if !l.isEmpty { out.late[r.head.guid, default: []] += l } } }
-      let own = try rewrite("NodeChange", steady(r.bytes, r.head), ch.filter { knows("NodeChange", $0.key) })
+      let own = try rewrite("NodeChange", besides(steady(r.bytes, r.head), p.picks), ch.filter { knows("NodeChange", $0.key) })
       p.forced = [:]; out.layers.append(.init(bytes: try p.pack(own), head: r.head)); if !p.forced.isEmpty { out.forced[r.head.guid] = p.forced } }
     var sets = Set<Int>(), k = 0; p.picks = [:]
     while k < p.symbols.count {
@@ -259,7 +259,7 @@ extension Scene {
       for j in family(i) { let h = heads[j]; var d = try steady(doc.bytes(j), h)
         if modes.any { p.picks = (j == i ? p.using[i] ?? [:] : way[h.parent] ?? [:]).merging(try load(j).modes ?? [:]) { $1 }; way[h.guid] = p.picks; let m = try maps(d); if !m.isEmpty { d = try rewrite("NodeChange", d, m.mapValues { $0 }) }
           for (_, x) in m { let l = try stale(x, p.picks); if !l.isEmpty { out.late[h.guid, default: []] += l } } }
-        p.forced = [:]; out.components.append(.init(bytes: try p.pack(d), head: h)); if !p.forced.isEmpty { out.forced[h.guid] = p.forced } }
+        d = try besides(d, p.picks); p.forced = [:]; out.components.append(.init(bytes: try p.pack(d), head: h)); if !p.forced.isEmpty { out.forced[h.guid] = p.forced } }
       p.picks = [:]
       guard out.components.count + out.layers.count < 40_000 else { throw Refusal(message: "That's too much to copy to another file at once") }
     }

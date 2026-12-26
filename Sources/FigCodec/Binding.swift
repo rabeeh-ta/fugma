@@ -84,7 +84,7 @@ extension Scene {
       let l = try items("VariableDataMapEntry", fields("VariableDataMap", d)["entries"]).filter { !gone.contains($0) } + leads(base[m]).filter { codes.contains($0.field) }.map(\.raw)
       out[m] = .some(l.isEmpty || Set(l) == Set(theirs) ? nil : try rewrite("VariableDataMap", d, ["entries": encoded(list: l)])) }
     return out }
-  private func link(_ n: Node, _ codes: Set<Int>, _ to: Data?) throws {
+  func link(_ n: Node, _ codes: Set<Int>, _ to: Data?) throws {
     if n.insideInstance { let ch = try relink(merged(n, drawn: false), codes, to, spelled: true); if !ch.isEmpty { try put(n, ch) }; return }
     let f = try own(n.index); guard let s = component(of: n) else { let ch = try relink(f, codes, to, spelled: false); if !ch.isEmpty { try patch(n.index, ch) }; return }
     // A copy keeps its size on itself, and the rest in what it says about its component.

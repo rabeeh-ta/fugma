@@ -172,6 +172,7 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Color profiles | Files in sRGB and Display P3 are read, drawn, assigned, converted and exported: File color profile in the menu of the file name, Color profile in Preferences, a setting for each export. Not yet: design tokens in P3 files, pictures redone when placed, mesh gradients. Not checked with a P3 file from Figma |
 | Export | Image resampling, Ignore overlapping layers, Include bounding box, sizes as `512w` and `512h` |
 | Variables | Several at once with ⇧ and ⌘, groups, duplicate, copy and paste, Tab, scopes for several, `=` in number fields, text variables for visibility |
+| Values behind variables in instances | Figma often writes only the link and leaves the number out. It is taken from the variable when an instance is changed, pasted or detached; icons sized by a variable have the right size, and what is in them grows with them in other modes |
 | Preferred instances | A property for swapping, and a slot, can name components that are offered first: Edit property beside it, Preferred instances. Only components from a library can be named, because a file doesn’t hold the key of its own ones |
 | Variant properties that follow a variable | A button at the end of the row chooses a text, number or yes/no variable; the variant whose value matches shows, in every mode, also in instances in instances. Changes in the instance come along. Picking a variant by hand lets go of the variable. Read and written as Figma does |
 | Styles | Duplicate, groups |

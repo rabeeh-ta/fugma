@@ -291,6 +291,10 @@ public final class Modes {
       default: break } }
     if let flow { p.flow = flow }
     if Painter.boxes.contains(p.type ?? ""), p.radii != old.radii || p.size != old.size { p.fillGeo = nil; p.strokeGeo = nil } else if p.strokeWeight != old.strokeWeight || p.sides.map({ "\($0)" }) != old.sides.map({ "\($0)" }) { p.strokeGeo = nil }
+    // What is in it was put in place for the size it has in the file. Where only the variable says that, it is what that is worth without a look at another mode.
+    if let b = p.size, old.size != nil, binds[12] != nil || binds[13] != nil { var a = old.size!
+      if p.sizeStands { let usual = w.picks.filter { look[$0.key] != $0.value }; func was(_ f: UInt8, _ now: CGFloat) -> CGFloat { if let g = binds[f], case .number(let d)? = follow(g, usual) { return CGFloat(d) * k }; return now }; a = CGSize(width: was(12, b.width), height: was(13, b.height)) }
+      if abs(a.width - b.width) + abs(a.height - b.height) > 0.001 { p.sizeWas = a } }
     if !words.isEmpty { p.words = words }; if moved || !words.isEmpty { p.moved = true } }
 
   /// After layers were given other numbers or words: sets the texts again and arranges the frames around them. Only for layers nobody else has yet.
@@ -326,6 +330,12 @@ public final class Modes {
       count += 1; if count % 32 == 0 { breathe?() }
       if n.p.words != nil { letters(n) }; if n.p.moved { touched.append(n) }; if n.hasChildren { for c in n.children { go(c) } } }
     go(n); guard !touched.isEmpty else { return }
+    /// A layer in its new size, with its outline. Boxes draw their own.
+    func put(_ q: Solver.Seat) { let n = q.node, o = n.p.size ?? .zero; n.p.transform = q.at; n.cachedExtent = nil; guard abs(o.width - q.size.width) + abs(o.height - q.size.height) > 0.02 else { return }; n.p.size = q.size
+      if Painter.boxes.contains(n.p.type ?? "") { n.p.fillGeo = nil; n.p.strokeGeo = nil } else if n.p.type == "TEXT" { if n.p.flow?.autoSize != 1 { letters(n, width: q.size.width); n.p.size = q.size } } else { scene.stretchLook(n, from: o, to: q.size) } }
+    // What is in a layer whose own size a variable decides follows it by its constraints, as when somebody pulls at its corner. An icon grows with its box.
+    for t in touched where t.p.type != "TEXT" { guard let a = t.p.sizeWas, let b = t.p.size, a.width > 0, a.height > 0 else { continue }; t.p.sizeWas = nil; if !t.hasChildren { if !Painter.boxes.contains(t.p.type ?? "") { scene.stretchLook(t, from: a, to: b) }; continue }
+      guard (t.p.stack ?? 0) == 0 else { continue }; let s = Solver(); s.careful = false; s.measure = measured; s.enter = { [unowned scene] n in !scene.showsSlot(n) }; s.guides = { [unowned scene] n in scene.grids(n).list }; func down(_ l: [Solver.Seat]) { for q in l { let inner = s.solve(q.node, q.w, q.h).seats ?? []; put(q); down(inner) } }; down(s.fitted(t, from: a, to: b)); t.dirty() }
     // Every frame that arranges its layers and stands in one that doesn't is worked out by itself, from the inside out.
     var tops: [ObjectIdentifier: (node: Node, deep: Int, touched: [Node])] = [:]
     for t in touched { var k: Node? = t, best: Node?; while let q = k { if q.arranges { best = q } else if q !== t { break }; if q === n { break }; k = q.parent }
@@ -333,7 +343,7 @@ public final class Modes {
     for t in tops.values.sorted(by: { $0.deep > $1.deep }) { breathe?(); let f = t.node
       let a = scene.layout(f, width: f.hugs(0) ? nil : f.p.size?.width, height: f.hugs(1) ? nil : f.p.size?.height, touched: t.touched, careful: false, measure: measured)
       func size(_ n: Node, _ z: CGSize) { guard let o = n.p.size, z.width.isFinite, z.height.isFinite, abs(o.width - z.width) + abs(o.height - z.height) > 0.02 else { return }; n.p.size = z
-        if Painter.boxes.contains(n.p.type ?? "") { n.p.fillGeo = nil; n.p.strokeGeo = nil }; if n.p.type == "TEXT", abs(o.width - z.width) > 0.02, n.p.flow?.autoSize != 1 { letters(n, width: z.width); n.p.size = z } }
+        if Painter.boxes.contains(n.p.type ?? "") { n.p.fillGeo = nil; n.p.strokeGeo = nil } else if n.p.type != "TEXT" { scene.stretchLook(n, from: o, to: z) }; if n.p.type == "TEXT", abs(o.width - z.width) > 0.02, n.p.flow?.autoSize != 1 { letters(n, width: z.width); n.p.size = z } }
       for q in a.layers { size(q.node, q.size); q.node.p.transform = q.at; q.node.cachedExtent = nil }; size(f, a.size); f.dirty() } }
 
   // MARK: Changing them

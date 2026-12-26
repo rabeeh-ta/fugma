@@ -106,9 +106,11 @@ struct SeatPart: Part { var stack: Int?, gap: CGFloat?, flow: Flow?
 /// Outlines from the file.
 struct ShapePart: Part { var fillGeo: [PathRef]?, strokeGeo: [PathRef]?, geoScale: CGFloat? }
 /// What only component copies, main components and pages have. Merging takes just three of these along.
-struct CopyPart: Part { var symbol: GUID?, swapped: GUID?, overrides: RawList?, derived: RawList?, path: [GUID]?, overrideKey: GUID?, styleID: Int?, background: [CGFloat]?, copies: [Copies]?, factor: CGFloat?, assigns: [GUID: PropValue]?, refs: [PropRef]?, defs: [GUID: PropValue]?, vars: Shared<VarPart>?, turnsAbout: CGPoint? }
+struct CopyPart: Part { var symbol: GUID?, swapped: GUID?, overrides: RawList?, derived: RawList?, path: [GUID]?, overrideKey: GUID?, styleID: Int?, background: [CGFloat]?, copies: [Copies]?, factor: CGFloat?, assigns: [GUID: PropValue]?, refs: [PropRef]?, defs: [GUID: PropValue]?, vars: Shared<VarPart>?, turnsAbout: CGPoint?, sizeStands = false }
 /// Modes a layer chooses for sets of variables, and the variables that decide its numbers and words. See Modes.
 struct VarPart: Part { var modes: [GUID: GUID]?, binds: [UInt8: GUID]?, textStyle: GUID?, words: [UInt8: Modes.Value]?, moved = false
+  /// The size it had before a variable gave it another one: what is in it was put in place for that.
+  var sizeWas: CGSize?
   /// Variant properties that follow variables, and the component the file has for a copy that shows another one now.
   var follows: [VariantLink]?, stood: GUID? }
 
@@ -178,6 +180,8 @@ public struct PropsData {
   public var background: [CGFloat]? { @inline(__always) get { copyPart?.v.background } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.background = newValue } }
   public var copies: [Copies]? { @inline(__always) get { copyPart?.v.copies } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.copies = newValue } }
   /// How much larger an instance shows its component.
+  /// In a change of an instance: a variable decides the size, so it counts as it stands, see `sized`.
+  var sizeStands: Bool { get { copyPart?.v.sizeStands ?? false } set { if !newValue, copyPart == nil { return }; copyPart.own().v.sizeStands = newValue } }
   /// The point it is turned about, as a share of its width and height. nil is its middle.
   public var turnsAbout: CGPoint? { get { copyPart?.v.turnsAbout } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.turnsAbout = newValue } }
   public var factor: CGFloat? { @inline(__always) get { copyPart?.v.factor } set { if newValue == nil, copyPart == nil { return }; copyPart.own().v.factor = newValue } }
@@ -191,6 +195,7 @@ public struct PropsData {
   var textStyle: GUID? { get { vars?.v.textStyle } set { if newValue == nil, vars == nil { return }; vary { $0.textStyle = newValue } } }
   var words: [UInt8: Modes.Value]? { get { vars?.v.words } set { if newValue == nil, vars == nil { return }; vary { $0.words = newValue } } }
   var moved: Bool { get { vars?.v.moved ?? false } set { if !newValue, vars == nil { return }; vary { $0.moved = newValue } } }
+  var sizeWas: CGSize? { get { vars?.v.sizeWas } set { if newValue == nil, vars == nil { return }; vary { $0.sizeWas = newValue } } }
   var follows: [VariantLink]? { get { vars?.v.follows } set { if newValue == nil, vars == nil { return }; vary { $0.follows = newValue } } }
   var stood: GUID? { get { vars?.v.stood } set { if newValue == nil, vars == nil { return }; vary { $0.stood = newValue } } }
   /// A value of its own takes the place of a variable, unless it comes with one.
@@ -212,6 +217,7 @@ public struct PropsData {
       if let v = p.v.strokeGeo { shapePart.own().v.strokeGeo = v } }
     if let p = o.copyPart {
       if let v = p.v.factor { factor = v }
+      if p.v.sizeStands { sizeStands = true }
       if let v = p.v.swapped { swapped = v }
       if let a = p.v.assigns { assigns = (assigns ?? [:]).merging(a) { $1 } } }
     if let v = o.absolute { absolute = v }
@@ -383,6 +389,8 @@ public final class Scene {
   let centres = CentredLines(), letterLines = LetterLines()
   let typeNames: [Int: String], propFields: [Int: String]
   private let plan: Plan, defs: [Int]
+  /// The record or change read last had links to variables.
+  var sawLinks = false
   var sheetAt: Int?, profileKnown: (edit: Data?, value: ColorProfile?)?
   /// A paint with a GIF was read. The player looks for them only then.
   public internal(set) var hasGifs = false
@@ -655,8 +663,8 @@ public final class Scene {
       case .derivedSymbolData: p.derived = try self.raw(&r, src)
       case .symbolData: try self.each(.SymbolData, &r) { n, r in
         if n == .symbolID { p.symbol = try r.guid() } else if n == .symbolOverrides { p.overrides = try self.raw(&r, src) } else if n == .uniformScaleFactor { p.factor = try r.float() } }
-      case .parameterConsumptionMap: let at = r.pos; newer = try self.links(&r); if self.modes.numbers { let end = r.pos; r.pos = at; let (b, v) = try self.binds(&r); if let b { p.binds = (p.binds ?? [:]).merging(b) { $1 } }; if let v { p.follows = v }; r.pos = end }
-      case .variableConsumptionMap: if self.modes.numbers { let (b, v) = try self.binds(&r); if let b { p.binds = b.merging(p.binds ?? [:]) { $1 } }; if let v, p.follows == nil { p.follows = v } }
+      case .parameterConsumptionMap: self.sawLinks = true; let at = r.pos; newer = try self.links(&r); if self.modes.numbers { let end = r.pos; r.pos = at; let (b, v) = try self.binds(&r); if let b { p.binds = (p.binds ?? [:]).merging(b) { $1 } }; if let v { p.follows = v }; r.pos = end }
+      case .variableConsumptionMap: self.sawLinks = true; if self.modes.numbers { let (b, v) = try self.binds(&r); if let b { p.binds = b.merging(p.binds ?? [:]) { $1 } }; if let v, p.follows == nil { p.follows = v } }
       case .styleIdForText: if self.modes.numbers { p.textStyle = try self.style(&r) }
       case .variableModeBySetMap: if let m = try self.ownModes(&r) { p.modes = m }
       case .textData: try self.textData(&r, src, &p)
@@ -721,7 +729,7 @@ public final class Scene {
     if grown != 1 { p.enlarge(grown) }
     let given0 = p.overrideKey ?? guid(of: i), stands = scopes.last?.stands, key = stands?.names[given0] ?? given0; var slot: GUID?, slotDef: GUID = 0; let base = scopes.lastIndex { $0.free }.map { $0 + 1 } ?? 0
     let inner = scopes.map { s in var s = s; s.path.append(key); return s }; var given = Props()   // what enclosing instances change on this one
-    for s in inner.reversed() { if var o = said(s, stands, key, i) { if s.inside != 1 { o.enlarge(s.inside) }; if let z = o.size, p.type == "INSTANCE", let f = o.factor ?? p.factor, f != 1 { o.size = CGSize(width: z.width * f, height: z.height * f) }; if p.type == "INSTANCE" { given.merge(o) }; p.shed(o); p.merge(o) } }      // outermost wins
+    for s in inner.reversed() { if var o = said(s, stands, key, i) { if s.inside != 1 { o.enlarge(s.inside) }; if let z = o.size, !o.sizeStands, p.type == "INSTANCE", let f = o.factor ?? p.factor, f != 1 { o.size = CGSize(width: z.width * f, height: z.height * f) }; if p.type == "INSTANCE" { given.merge(o) }; p.shed(o); p.merge(o) } }      // outermost wins
     for r in p.refs ?? [] {
       guard let v = scopes.last?.assigns[r.def] else { continue }
       switch r.field { case "VISIBLE": if let b = v.bool { p.visible = b }
@@ -731,7 +739,7 @@ public final class Scene {
       default: break }
     }
     var drawnAt: CGSize?
-    for s in inner.reversed() { if var d = s.derived[s.path] { if s.loose { drawnAt = d.size; d = d.lettersOnly() }; if s.outside != 1 { d.enlarge(s.outside) }; if doc.edits[i] != nil { outdated(i, s, &d, p.refs, scopes.last?.assigns) }; if p.type == "INSTANCE" { given.merge(d) }; p.shed(d); p.merge(d) } }
+    for s in inner.reversed() { if var d = s.derived[s.path] { if s.loose { drawnAt = d.size; d = d.lettersOnly() }; if s.outside != 1 { d.enlarge(s.outside) }; if doc.edits[i] != nil { outdated(i, s, &d, p.refs, scopes.last?.assigns) }; if p.type == "INSTANCE" { given.merge(d) }; p.shed(d); p.merge(d); if d.size != nil, p.sizeStands { p.sizeStands = false } } }
     if let f = styled(p.fillStyle) { p.fills = f }
     if let f = styled(p.strokeStyle) { p.strokes = f }
     var loose = false, now: Standing?

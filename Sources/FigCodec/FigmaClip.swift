@@ -105,7 +105,10 @@ extension Scene {
   /// A copy in a copy that shows another component than the one it was made of. Picked by hand, it is as large as that one, unless somebody gave it a size.
   /// Picked through a property it keeps the room of the one it takes the place of, and what is in it fits itself to that. Real files show both.
   private func resized(_ t: Node, _ s: Step) throws -> Bool {
-    guard t.p.type == "INSTANCE", let now = component(of: t), let was = try load(t.index).symbol.flatMap({ byGUID[$0] }), was != now, let a = try load(was).size, let b = try load(now).size, let z = t.p.size else { return false }
+    guard t.p.type == "INSTANCE", let now = component(of: t), let was = try load(t.index).symbol.flatMap({ byGUID[$0] }) else { return false }
+    // The same component in another size than the layer has in the component around it: a change says so, or a variable.
+    if was == now { guard t.insideInstance, (try load(now).stack ?? 0) == 0, let r = try load(t.index).size, let z = t.p.size else { return false }; return try fit(t, from: CGSize(width: r.width * t.enlargement, height: r.height * t.enlargement), to: z, s) }
+    guard let a = try load(was).size, let b = try load(now).size, let z = t.p.size else { return false }
     let k = t.enlargement * (t.insideInstance ? t.p.factor ?? 1 : 1)
     if keepsRoom(t, now), t.nearest?.p.assigns?[linked(t, "OVERRIDDEN_SYMBOL_ID")!] != nil { return try fit(t, from: CGSize(width: b.width * k, height: b.height * k), to: z, s) }
     let to = CGSize(width: abs(z.width - a.width * k) < 0.5 ? b.width * k : z.width, height: abs(z.height - a.height * k) < 0.5 ? b.height * k : z.height)

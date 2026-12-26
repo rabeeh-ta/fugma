@@ -126,6 +126,8 @@ final class Table {
   private let worked: Bool
   /// For the survey that compares the two: takes the lengths from the file as they were worked out there.
   nonisolated(unsafe) static var keepsLengths = false
+  /// For the survey of values that only stand behind a variable, see `Supplied.swift`.
+  nonisolated(unsafe) static var supplies = true
   init(_ s: Scene, _ r: RawList?, worked: Bool = false) { scene = s; raw = r; self.worked = worked }
   subscript(path: PathKey) -> Props? {
     guard let raw, !raw.entries.isEmpty else { return nil }
@@ -136,7 +138,7 @@ final class Table {
     if let p = ready[k] { return p }
     var out: Props?
     while lo < l.count, l[lo].path == k {
-      if let p = try? scene.entry(raw, Int(l[lo].at)) { if out == nil { out = p } else { out!.merge(p) } }
+      if let p = try? scene.entry(raw, Int(l[lo].at), supply: !worked && Table.supplies) { if out == nil { out = p } else { out!.merge(p) } }
       lo += 1
     }
     if worked, !Table.keepsLengths { out?.forgetLengths() }
@@ -152,10 +154,12 @@ final class Table {
     if hit, worked, !Table.keepsLengths { out?.forgetLengths() }; return hit ? out : whole }
 }
 extension Scene {
-  func entry(_ l: RawList, _ at: Int) throws -> Props {
+  func entry(_ l: RawList, _ at: Int, supply: Bool = false) throws -> Props {
     try (l.source ?? doc.message).withUnsafeBytes { raw in
       guard l.end <= raw.count, let b = raw.bindMemory(to: UInt8.self).baseAddress else { throw FigError.truncated }
-      var r = Reader(b, count: l.end, pos: at); return try props(&r, l.source) }
+      var r = Reader(b, count: l.end, pos: at); sawLinks = false; var p = try props(&r, l.source); guard supply, sawLinks else { return p }
+      let f = try fields("NodeChange", Data(bytes: b + at, count: r.pos - at)), add = try supplied(f); if !add.isEmpty { p.merge(try read(rewrite("NodeChange", Data([0]), add.mapValues { .some($0) })) { try props(&$0, nil) }) }
+      if let z = try sized(f), let w = z.w ?? p.size?.width, let h = z.h ?? p.size?.height { p.size = CGSize(width: w, height: h); p.sizeStands = true }; return p }
   }
   func entryData(_ l: RawList, _ at: Int) throws -> Data {
     try (l.source ?? doc.message).withUnsafeBytes { raw in
