@@ -103,7 +103,8 @@ final class Inspector {
   /// Nothing of the layers that were selected is kept.
   func clear() { nodes = []; flow = nil; words = nil; for s in [pins, holds, lead, limits, rest, corners] { s.fill([]) }; above.arrangedSubviews.forEach { $0.removeFromSuperview() } }
   /// Before the groups of a component or an instance are made anew, as after every change. Without this the old ones stayed beside them.
-  func again() { above.arrangedSubviews.forEach { $0.removeFromSuperview() } }
+  /// What there is to reset is looked up anew each time: after a reset the button goes.
+  func again() { above.arrangedSubviews.forEach { $0.removeFromSuperview() }; acts.arrangedSubviews.filter { $0.identifier == .init("reset") }.forEach { $0.removeFromSuperview() } }
   func add(_ g: NSView) { above.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: above.widthAnchor).isActive = true }
 
   private func blends() {
