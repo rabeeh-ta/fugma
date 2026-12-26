@@ -133,6 +133,22 @@ func chain(_ u: URL, steps: Int, seed: UInt64) throws -> Bool {
   if back.count == done.count { if !same(s.doc.edits, start) { fail("everything taken back, but the file isn’t as it was") }; if s.doc.hasChanges { fail("it still counts as changed") } }
   for (t, r, want) in back.reversed() { _ = s.revert(r, g.archive); settle(); let now = sweepTold(p); if now != want { fail("doing again \(t)\n        " + sweepApart(want, now)); break } }; if back.count == done.count, !same(s.doc.edits, end) { fail("done again, but the file is another one") }; try saved("at the end")
   print("chain on page \(i), seed \(seed): \(done.count) changes, \(refused) refused, \(bad) failed"); return bad == 0 }
+/// figtool file carry [count] [seed]   layers of a real design pasted into the same file, onto another page and into an empty one: they have to say the same there, also after saving.
+func carry(_ u: URL, count: Int, seed: UInt64) throws -> Bool {
+  setvbuf(stdout, nil, _IOLBF, 0); let g = try Engine(u), s = g.scene, w = Sweep(g, seed, nil), dir = FileManager.default.temporaryDirectory, empty = dir.appendingPathComponent("carry-\(getpid()).fig"), out = dir.appendingPathComponent("carried-\(getpid()).fig"); defer { g.stop(); for x in [empty, out] { try? FileManager.default.removeItem(at: x) } }
+  try Blank.write(to: empty); let h = try Engine(empty), e = h.scene, home = try e.page(0); defer { h.stop() }; e.shown = home; var bad = 0, tried = 0, no: [String: Int] = [:]
+  func bare(_ n: Node) -> [String] { sweepTold(n).enumerated().map { k, l in var l = l; if let a = l.firstIndex(of: "#"), let b = l[a...].firstIndex(of: " ") { l.removeSubrange(a..<b) }; if let r = l.range(of: " of ") { let k = l.range(of: " k ").map { String(l[$0.lowerBound...]) } ?? ""; l = String(l[..<r.lowerBound]) + k }
+    // Where it stands, and what only its frame gave it, is another matter.
+    if k == 0 { l = l.replacingOccurrences(of: "[0-9.,-]+ \\[[^\\]]*\\]", with: "", options: .regularExpression) }; return l } }
+  let only = ProcessInfo.processInfo.environment["SWEEP_NODE"]
+  func apart(_ t: String, _ n: Node, _ a: [String], _ b: [String]) { if only != nil { print("== \(t)"); a.forEach { print("  a", $0.prefix(150)) }; b.forEach { print("  b", $0.prefix(150)) } }; if a != b { bad += 1; if bad < 25 { print("FAIL \(t): \(w.kinds(n).joined(separator: ", ")) #\(n.index)\n        " + sweepApart(a, b)) } } }
+  let start = Date(); for i in s.pages.indices where s.everything(in: i).count > 3 && s.everything(in: i).count < 6000 && Date().timeIntervalSince(start) < 100 { s.trim(); let p = try s.page(i); s.shown = p; w.page = p; var l: [Node] = []; w.every(p) { if $0 !== p, !$0.insideInstance, $0.p.size != nil, s.canCopy($0) { l.append($0) } }
+    let only = ProcessInfo.processInfo.environment["SWEEP_NODE"].flatMap { Int($0) }; if let only { l = l.filter { $0.index == only } }
+    for _ in 0..<count { guard let n = w.rng.pick(l) else { break }; tried += 1; let say = bare(n)
+      do { let c = try s.copied([n]); let r = try s.paste(c, into: p, above: nil) { $0.concatenating(.init(translationX: 40, y: 40)) }; if let q = r.1.first { apart("in the same file", n, say, bare(q)) }; _ = s.revert(r.0, g.archive)
+        let c2 = try s.parcel(s.copied([n]), g.archive), r2 = try e.paste(c2, into: home, above: nil, h.archive) { $0 }; if let q = r2.1.first { apart("in another file", n, say, bare(q)); try e.export(from: h.archive, to: out); let again = try Engine(out); defer { again.stop() }; let q2 = try again.scene.page(0).children.last!; apart("in another file, opened again", n, bare(q), bare(q2)); withExtendedLifetime(again) {} }; _ = e.revert(r2.0, h.archive) }
+      catch let x as Refusal { no[x.message, default: 0] += 1 } catch { bad += 1; print("FAIL \(w.kinds(n).joined(separator: ", ")) #\(n.index): \(error)") } } }
+  print("carried \(tried) layers, refused \(no), \(bad) failed"); return bad == 0 }
 extension Scene { func shiftable(_ n: Node) -> Bool { obstacle(n) == nil } }
 
 func sweep(_ u: URL, each: Int, seed: UInt64, only: String?) throws -> Bool {

@@ -159,7 +159,7 @@ final class Arranger {
     if case .move = j { onLead(start) }
     defer { if case .resize = j, !scaling, let g = canvas.engine { full.remember(moved); full.begin(moved, base, g) } }
     guard !canvas.inspecting, let g = canvas.engine, let whole = canvas.selectionFrame else { return false }; base = whole; if case .resize = j { base = canvas.gripFrame ?? whole }; first = one?.p.size
-    if canvas.selection.contains(where: \.isLocked) { onRefuse(Refusal("This layer is locked. Unlock it with ⇧⌘L")); return false }
+    if canvas.selection.contains(where: \.isLocked) { onRefuse(.locked); return false }
     let l = g.scene.tops(canvas.selection)     // everything above a selected layer is built
     if let o = l.lazy.compactMap({ g.scene.hindrance($0) }).first { onRefuse(o); return false }
     let lead = canvas.lead; if case .lean = j { moved = l; if scaling { lift.begin(l) }; return true }

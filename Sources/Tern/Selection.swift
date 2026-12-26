@@ -153,7 +153,7 @@ extension Editor {
     var up = n.parent?.toPage ?? .identity; up.tx = 0; up.ty = 0; let v = CGPoint(x: dx, y: dy).applying(up.inverted()), t = n.p.transform ?? .identity
     return .move(CGPoint(x: t.tx + v.x, y: t.ty + v.y)) }
   /// Sections take in what comes to lie in them, unless Space is held.
-  func shift(_ dx: CGFloat, _ dy: CGFloat, keys: Bool = false) { let still = canvas.space && !keys; act { g in let l = g.scene.tops(picked); return (try g.scene.recorded { _ = try g.scene.change(l.map { ($0, [moved($0, dx, dy)]) }); if !still { try g.scene.settleSections(l, keys: keys) } }, nil) } }
+  func shift(_ dx: CGFloat, _ dy: CGFloat, keys: Bool = false) { let still = canvas.space && !keys; act { g in let all = g.scene.tops(picked), l = keys ? all.filter { !$0.isLocked } : all; if l.isEmpty, !all.isEmpty { throw Refusal.locked }; return (try g.scene.recorded { _ = try g.scene.change(l.map { ($0, [moved($0, dx, dy)]) }); if !still { try g.scene.settleSections(l, keys: keys) } }, nil) } }
   func change(_ e: @escaping (Node) -> [Edit]) { act { g in (try g.scene.change(picked.map { ($0, e($0)) }), nil) } }
   func fitPicked(from a: CGRect, to b: CGRect) {
     let f = fitting(a, b), l = picked, still = canvas.space; guard !still, l.contains(where: { $0.p.type == "SECTION" }) else { act { g in (try f(g), nil) }; return }

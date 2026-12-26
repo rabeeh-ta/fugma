@@ -252,6 +252,8 @@ extension Scene {
     out.roots = c.roots.map { r in (c.records.first { $0.index == r.index }!.head.guid, r.toPage) }
     for r in c.records {
       var ch: [String: Data?] = ["overrideKey": nil as Data?, "componentPropRefs": nil as Data?, "sectionStatusInfo": nil as Data?]; p.picks = around[r.head.guid] ?? [:]
+      // Where it was is no longer true, and a component it was in must not come along: its layers have the same ids.
+      if c.roots.contains(where: { $0.index == r.index }) { ch["parentIndex"] = .some(nil) }
       let ties = try maps(steady(r.bytes, r.head)); for (k, d) in ties { ch[k] = .some(try unowned(d)) }; if modes.any { try late(ties, r.bytes, r.head, p.picks, out) }
       let own = try rewrite("NodeChange", besides(steady(r.bytes, r.head), p.picks), ch.filter { knows("NodeChange", $0.key) })
       p.forced = [:]; out.layers.append(.init(bytes: try p.pack(own), head: r.head)); if !p.forced.isEmpty { out.forced[r.head.guid] = p.forced } }

@@ -110,6 +110,7 @@ if a.count > 2, a[2] == "followsurvey" { try followSurvey(URL(fileURLWithPath: a
 if a.count > 2, a[2] == "scaledtest" { exit(try scaledTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "insidelines" { exit(try insideLines(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "combinedsurvey" { try combinedSurvey(URL(fileURLWithPath: a[1])); exit(0) }
+if a.count > 2, a[2] == "carry" { exit(try carry(URL(fileURLWithPath: a[1]), count: a.count > 3 ? Int(a[3])! : 20, seed: a.count > 4 ? UInt64(a[4])! : 1) ? 0 : 1) }
 if a.count > 2, a[2] == "chain" { exit(try chain(URL(fileURLWithPath: a[1]), steps: a.count > 3 ? Int(a[3])! : 60, seed: a.count > 4 ? UInt64(a[4])! : 1) ? 0 : 1) }
 if a.count > 2, a[2] == "sweep" { exit(try sweep(URL(fileURLWithPath: a[1]), each: a.count > 3 ? Int(a[3])! : 1, seed: a.count > 4 ? UInt64(a[4])! : 1, only: a.count > 5 ? a[5] : nil) ? 0 : 1) }     // see sweep.swift
 if a.count > 2, a[2] == "placestest" { exit(try placesTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }

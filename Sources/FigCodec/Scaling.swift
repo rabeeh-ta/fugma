@@ -7,7 +7,7 @@ extension Scene {
   /// Why a layer can't be scaled, or nil.
   public func unscalable(_ n: Node) -> Refusal? {
     if let o = obstacle(n) { return o }
-    if n.p.type == "CANVAS" { return Refusal(message: "Pages can't be scaled") }
+    if n.p.type == "CANVAS" { return Refusal(message: "Pages can't be scaled") }; if n.isLocked { return .locked }
     return nil }
   /// How many records a layer and everything in it have.
   public func family(size i: Int) -> Int { family(i).count }

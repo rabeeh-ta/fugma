@@ -11,6 +11,8 @@ public struct Refusal: Error, Equatable { public let message: String
   static let variants = Refusal(message: "Component sets can only contain components")
   static let nested = Refusal(message: "A component can't be placed inside itself")
   public static let rough = Refusal(message: "This line has a hand-drawn look, which can't be redone yet")
+  /// "You can scale any object, with the exception of locked layers": https://help.figma.com/hc/en-us/articles/360040451453
+  public static let locked = Refusal(message: "This layer is locked. Unlock it with ⇧⌘L")
   static let resize = Refusal(message: "This layer can't be resized by hand yet")
   static let onPath = Refusal(message: "Text on a path can't be changed like this yet") }
 
@@ -188,7 +190,9 @@ extension Scene {
   }
   /// Puts layers into their parents' lists, in the order the file would give them when opened again.
   func enlist(_ l: [Int]) {
-    var by: [GUID: [Int]] = [:]; for i in l { let h = heads[i]; if byGUID[h.guid] == nil { byGUID[h.guid] = i }; by[h.parent, default: []].append(i) }
+    var by: [GUID: [Int]] = [:]; for i in l { let h = heads[i]
+      // A record that is gone gives its id to the one that has it now: a component pasted again after the first paste was taken back.
+      if byGUID[h.guid].map({ $0 != i && isGone($0) }) ?? true { byGUID[h.guid] = i }; by[h.parent, default: []].append(i) }
     for (g, new) in by {
       let all = heads, keyed = ((kids[g] ?? []) + new).map { ($0, Array(all[$0].order.utf8)) }
       kids[g] = keyed.sorted { $0.1 == $1.1 ? $0.0 < $1.0 : $0.1.lexicographicallyPrecedes($1.1) }.map(\.0)
