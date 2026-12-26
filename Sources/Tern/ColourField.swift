@@ -114,10 +114,12 @@ struct PickSpot {
   /// The colour lies on the page, so its contrast can be told.
   var seen = false
   var follow: ((GUID) -> Void)?, wear: ((SharedStyle) -> Void)?
-  /// The fill in hand, which is no layer's yet.
-  weak var loose: FillWell?
+  /// The paint in hand, which is no layer's yet.
+  weak var loose: (any LoosePaint)?
   var seat: PickSeat { PickSeat(role: role, list: paint?.list) }
 }
+/// A paint that is only in hand so far: the fill of the Paint tool, or the stroke the next line gets. `plain` takes a color or a gradient and nothing else.
+protocol LoosePaint: AnyObject { var fill: LooseFill? { get }; var plain: Bool { get }; func change(_ c: PaintChange); func change(picture c: PictureChange) }
 /// Something in the panel a picker can open from.
 protocol Pickable: NSView { var spot: PickSpot { get }; var source: ColourTag? { get }; var chosen: NSColor { get }; var glows: Bool { get set }
   func show(picked c: NSColor); func finish(picked c: NSColor, from old: NSColor); var sees: Bool { get } }

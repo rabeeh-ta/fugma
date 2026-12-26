@@ -29,3 +29,9 @@ extension Scene {
     if try shape(a.index)?.net.pieces != shape(b.index)?.net.pieces { out.insert("lines") }; return out.sorted() }
   static func inkArea(_ p: CGPath) -> CGFloat { var s: CGFloat = 0; for w in Way.all(p.normalized(using: .winding)) { for i in 1..<w.p.count { s += w.p[i - 1].x * w.p[i].y - w.p[i].x * w.p[i - 1].y } }; return abs(s / 2) }
 }
+extension Painter {
+  /// A line painted with a gradient, for showing it while it is drawn. `p` and `size` are those of the layer it will be, `t` leads from there to the pixels. Uses nothing of the file, so any thread can do it with a painter of its own.
+  public func ink(_ p: CGPath, _ paint: Paint, size: CGSize, _ t: CGAffineTransform, pixels: CGSize) -> CGImage? {
+    let w = Int(pixels.width), h = Int(pixels.height); guard w > 0, h > 0, w * h < 40_000_000, let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }     // the order the screen takes without another copy
+    c.translateBy(x: 0, y: CGFloat(h)); c.scaleBy(x: 1, y: -1); c.concatenate(t); var q = paint; q.blend = 1; fill(c, p, false, [q], size); return c.makeImage() }
+}

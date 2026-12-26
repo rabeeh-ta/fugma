@@ -6,6 +6,9 @@ import CoreGraphics
 public struct PenLook: Equatable, Codable {
   /// Without a color each line picks its own: black, or white on something dark.
   public var weight: CGFloat, color: [CGFloat]?, opacity: CGFloat = 1, cap = 0, join = 0, miter: CGFloat = 4, dash: [CGFloat] = []
+  /// A gradient in place of the color: which kind, its colors with their places, and where it runs. And how the paint mixes with what is below it, see `Blend`.
+  public struct Shade: Equatable, Codable, Sendable { public var kind: Int, stops: [[CGFloat]], turn: [CGFloat] }
+  public var shade: Shade?, blend: Int?
   /// How far apart the bends of a line drawn by hand are, how far it strays, and how round they are.
   public var drawn: [CGFloat]?
   public var brush: String?, brushID: GUID?, backward = false
@@ -19,19 +22,29 @@ public struct PenLook: Equatable, Codable {
   public static var pencil: PenLook { var l = PenLook(3); l.cap = 1; l.join = 2; return l }
   public static var brush: PenLook { var l = PenLook(10); l.brush = "Ink"; return l }
   /// The same color and weight with the brush of another look.
-  public func painted(as o: PenLook) -> PenLook { var l = o; l.weight = weight; l.color = color; l.opacity = opacity; return l }
+  public func painted(as o: PenLook) -> PenLook { var l = o; l.weight = weight; l.color = color; l.opacity = opacity; l.shade = shade; l.blend = blend; return l }
+  /// Another paint, a color or a gradient. The color a line would get anyway is no choice: it goes on changing with what lies behind.
+  public mutating func take(_ p: Paint, ink: [CGFloat]) {
+    opacity = p.opacity; blend = p.blend > 1 ? p.blend : nil; shade = p.isGradient ? Shade(p) : nil; let c = Array(p.color.prefix(3)); color = p.isGradient || Swift.zip(c, ink).allSatisfy { abs($0 - $1) < 0.002 } ? nil : c + [1] }
   /// Another brush, laid down the way it brings along, or none. Whatever can't go with a brush goes.
   public mutating func take(_ b: BrushChoice?) { drawn = nil; stops = []; dash = b == nil ? dash : []; backward = false; brushID = b?.id; brush = b?.name; marks = b.flatMap { $0.scatters ? $0.marks : nil } }
   /// `start` is the color the line began with. As long as nobody changed it, the next line picks its own again.
   public init(of n: Node, start: [CGFloat]?) {
     weight = n.p.sided == true ? n.strokeSides.max() ?? 1 : n.p.strokeWeight ?? 1; guard let p = n.p.strokes?.last(where: \.visible) ?? n.p.strokes?.last else { return }
-    // A gradient gives its first color, since the next line gets a plain one.
-    opacity = p.opacity; guard let c = p.type == 0 ? p.color : p.stops.first?.0, c.count > 2 else { return }
+    opacity = p.opacity; blend = p.blend > 1 ? p.blend : nil; if p.isGradient { shade = Shade(p); return }; guard let c = p.type == 0 ? p.color : p.stops.first?.0, c.count > 2 else { return }
     if let start, !Swift.zip(c.prefix(3), start.prefix(3)).contains(where: { abs($0 - $1) > 0.002 }) { return }; color = Array(c.prefix(3)) + [1] }
   public var isPlain: Bool { drawn == nil && brush == nil }
 }
 
+extension PenLook.Shade {
+  init(_ p: Paint) { let t = p.transform; self.init(kind: p.type, stops: p.stops.map { s in (0..<4).map { s.0.count > $0 ? s.0[$0] : 1 } + [s.1] }, turn: [t.a, t.b, t.c, t.d, t.tx, t.ty]) }
+}
 extension Scene {
+  /// What a line with this look is painted with, as it stands in a file.
+  public func looseFill(of l: PenLook, ink: [CGFloat]) throws -> LooseFill {
+    var f = try looseFill(color: l.color ?? ink, opacity: l.opacity)
+    if let s = l.shade, (1...4).contains(s.kind), s.stops.count > 1, s.stops.allSatisfy({ $0.count == 5 }), s.turn.count == 6 { for c in [.kind(0, s.kind), .stops(0, s.stops.map { (Array($0.prefix(4)), $0[4]) }), .transform(0, CGAffineTransform(a: s.turn[0], b: s.turn[1], c: s.turn[2], d: s.turn[3], tx: s.turn[4], ty: s.turn[5]))] as [PaintChange] { f = try change(f, c) } }
+    if let b = l.blend { f = try change(f, .blend(0, b)) }; return f }
   /// The stroke of a layer, as the next line would get it.
   public func penLook(_ n: Node, start: [CGFloat]? = nil) -> PenLook {
     var l = PenLook(of: n, start: start); let k = look(n); l.cap = n.p.dashCap; if n.p.type == "LINE" { l.cap = 0 }; l.join = k.join; l.miter = k.miter; l.dash = n.p.dash ?? []; if !l.dash.contains(where: { $0 > 0 }) { l.dash = [] }

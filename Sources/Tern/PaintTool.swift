@@ -3,7 +3,8 @@ import FigCodec
 import simd
 
 /// The fill the Paint tool has in hand. Opens the color window with colors and gradients.
-final class FillWell: Control, Pickable {
+final class FillWell: Control, Pickable, LoosePaint {
+  let plain = false
   private(set) var fill: LooseFill?; private weak var engine: Engine?; weak var node: Node?
   var changed: () -> Void = {}
   init() { super.init(frame: .zero); toolTip = "Paint color"; setAccessibilityElement(true); setAccessibilityRole(.colorWell); setAccessibilityLabel("Paint color") }

@@ -294,7 +294,7 @@ extension Scene {
     try patch(n.index, ["count": encoded(count ?? (star ? 5 : 3)), "starInnerScale": star ? encoded(0.382 as CGFloat) : nil, "vectorOperationVersion": nil]); try redraw(shape: n); return n }
   /// A new vector. The points are in the coordinates of `parent`.
   public func create(_ q: Settled, in parent: Node, filled: Bool = false, pen: PenLook = PenLook(1)) throws -> Node { let s = q.shape, c = pen.color ?? [0, 0, 0, 1]
-    let n = try create("VECTOR", name: "Vector", in: parent, frame: CGRect(x: 0, y: 0, width: 1, height: 1)), f = try fields("NodeChange", doc.bytes(n.index)), color = try rewrite("Paint", Data([0]), ["type": encoded(0), "color": encoded(c[0], c[1], c[2], 1), "opacity": encoded(pen.opacity), "visible": Data([1]), "blendMode": encoded(1)])
+    let n = try create("VECTOR", name: "Vector", in: parent, frame: CGRect(x: 0, y: 0, width: 1, height: 1)), f = try fields("NodeChange", doc.bytes(n.index)), color = try looseFill(of: pen, ink: c).data
     try patch(n.index, ["strokePaints": encoded(list: [color]), "strokeWeight": encoded(pen.weight), "strokeAlign": encoded(0), "strokeCap": s.look.cap == 0 ? nil : encoded(s.look.cap), "strokeJoin": encoded(s.look.join), "fillPaints": filled ? f["fillPaints"] : nil]); n.p = try load(n.index)
     try edit(n, .shape(.points(q))); return n }
   /// Gives a layer new points. A box, an ellipse or a star becomes a vector in the same place, which is then the one to go on with.

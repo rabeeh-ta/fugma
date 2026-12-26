@@ -70,7 +70,7 @@ extension Editor {
     UI.lineHover.setStroke(); o.lineWidth = 1; o.stroke() }
   /// How a picture sits in the layer and how it is adjusted, for the picker.
   /// `well` is the swatch of the Paint tool, when they are for the fill in hand and not for one of the layer.
-  func pictureSettings(_ n: Node, _ list: PaintList, _ i: Int, _ p: Paint, for well: FillWell? = nil) -> [NSView] {
+  func pictureSettings(_ n: Node, _ list: PaintList, _ i: Int, _ p: Paint, for well: (any LoosePaint)? = nil) -> [NSView] {
     func edit(_ c: PictureChange) -> Edit { .look(.picture(list, i, c)) }
     if let well { return loosePicture(well, p) }
     let how = Dropdown(help: "Fill mode"); how.items = Self.modes.map(\.1); how.index = Self.modes.firstIndex { $0.0 == p.scaleMode } ?? 0; how.pick = { [weak self] k in guard let self else { return }; let m = Self.modes[k].0; if m != 0 { leaveCrop() }; apply(n, edit(.mode(m))); if m == 0, picked.count == 1 { cropImage(n, (list, i)) } }
@@ -85,7 +85,7 @@ extension Editor {
 }
 extension Editor {
   /// The same settings for the fill the Paint tool has in hand. Cropping by hand needs a layer that shows the picture, so that comes after painting.
-  private func loosePicture(_ w: FillWell, _ p: Paint) -> [NSView] {
+  private func loosePicture(_ w: any LoosePaint, _ p: Paint) -> [NSView] {
     let l = Self.modes.filter { $0.0 != 0 || p.scaleMode == 0 }, how = Dropdown(help: "Fill mode"); how.items = l.map(\.1); how.index = l.firstIndex { $0.0 == p.scaleMode } ?? 0
     func send(_ c: PictureChange) { w.change(picture: c); PaintWindow.current?.picker.back() }; how.pick = { send(.mode(l[$0].0)) }
     let turn = Button("", icon: "rotate.right", .ghost, help: "Turn a quarter to the right") { send(.turn) }, gap = NSView(), show = PictureView(self, p) { [weak self, weak w] in if let w { self?.choosePicture(for: w) } }; show.take = { [weak self, weak w] o in if let w { self?.take(o, for: w) } }

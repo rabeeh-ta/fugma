@@ -20,6 +20,19 @@ enum PenStroke {
   static func drew(_ n: Node, _ g: Engine, ink: [CGFloat], _ k: Kind, stops: [[CGFloat]]? = nil) { last[k] = Last(node: n, engine: g, start: ink, stops: stops) }
   /// Before the last line is let go of, so that what was changed about it is not lost.
   static func keep() { for k in Kind.allCases where last[k] != nil { _ = look(k) } }
+  /// The paint of the next line, for the color window.
+  static let paint = PenPaint()
+}
+/// What the next line is painted with, while the color window changes it.
+final class PenPaint: LoosePaint {
+  private(set) var fill: LooseFill?; let plain = true; private weak var editor: Editor?
+  /// The row in the panel that shows it.
+  weak var row: NSView?
+  func ready(_ e: Editor, _ g: Engine, _ l: PenLook, _ ink: [CGFloat]) { editor = e; fill = try? g.sync { try g.scene.looseFill(of: l, ink: ink) } }
+  func change(_ c: PaintChange) {
+    guard let e = editor, let g = e.engine, let f = fill else { return }
+    do { let new = try g.sync { try g.scene.change(f, c) }; fill = new; e.penPainted(new.paint) } catch { if let r = error as? Refusal { e.say(r) } } }
+  func change(picture c: PictureChange) {}
 }
 
 extension PointEditor {
@@ -55,16 +68,25 @@ extension Editor {
   /// The rows show again what is kept.
   func penChanged() { pagePanel?.show(); settle() }
   private func penSet(_ f: (inout PenLook) -> Void) { guard let k = drawsNew, let g = engine else { return }; var l = PenStroke.look(k, in: g); f(&l); PenStroke.set(l, k); penChanged() }
+  /// The color window has changed the paint of the next line.
+  func penPainted(_ p: Paint) {
+    guard let k = drawsNew, let g = engine, let e = points else { return }; var l = PenStroke.look(k, in: g); let was = l.shade != nil; l.take(p, ink: e.ink(g)); PenStroke.set(l, k)
+    if was == p.isGradient { PenStroke.paint.row?.needsDisplay = true } else { penChanged() } }
   private func penNumber(_ v: CGFloat, _ r: ClosedRange<Double>, _ help: String, _ suffix: String = "", icon: String? = nil, _ f: @escaping (inout PenLook, CGFloat) -> Void) -> Field {
     let x = Field("", icon: icon, suffix: suffix, range: r, help: help); x.value = Field.text(Double(v)); let set = { [weak self] (v: Double) in self?.penSet { f(&$0, CGFloat(v)) } }; x.commit = { if let v = Double($0) { set(v) } }; x.scrubbed = { set($0) }; return x }
 
   func penRows() -> [NSView] {
     guard let kind = drawsNew, let g = engine, let p = points else { return [] }; let l = PenStroke.look(kind, in: g), ink = p.ink(g)
-    let c = ColorField(); c.spot = PickSpot(role: "pen stroke"); c.set(NSColor(l.color ?? ink).withAlphaComponent(1), enabled: true); c.alpha.value = Field.text(Double(l.opacity) * 100)
-    // The color a line would get anyway is not a choice: it goes on changing with what lies behind.
-    func tint(_ x: NSColor) -> [CGFloat]? { ColorField.hex(x) == ColorField.hex(NSColor(ink)) ? nil : Array(x.parts.prefix(3)) + [1] }
-    c.pick = { [weak self] x in self?.penSet { $0.color = tint(x) } }; c.commit = { [weak self] x in self?.penSet { $0.color = tint(x); $0.opacity = x.alphaComponent } }; c.preview = { _ in }
-    c.alpha.commit = { [weak self] t in if let v = Double(t) { self?.penSet { $0.opacity = CGFloat(v) / 100 } } }
+    let paint = PenStroke.paint; paint.ready(self, g, l, ink); var spot = PickSpot(role: "pen stroke"); spot.node = canvas.page; spot.paint = (.strokes, 0); spot.loose = paint; let c: NSView
+    if let p = paint.fill?.paint, p.isGradient {
+      let head = SampleRow(Self.kinds[p.type], "", open: false, folds: false, sample: { r in if let p = PenStroke.paint.fill?.paint { Self.paintSample(p, r) } }) {}; head.spot = spot; head.run = { [weak head] in if let head { PaintWindow.open(head) } }; head.setContentHuggingPriority(.init(1), for: .horizontal)
+      let fade = penNumber(l.opacity * 100, 0...100, "Opacity", "%") { $0.opacity = $1 / 100 }; fade.widthAnchor.constraint(equalToConstant: 54).isActive = true; let line = NSStackView(views: [head, fade]); line.distribution = .fill; line.spacing = 1; paint.row = head; c = line
+    } else {
+      let f = ColorField(); f.spot = spot; f.set(NSColor(l.color ?? ink).withAlphaComponent(1), enabled: true); f.alpha.value = Field.text(Double(l.opacity) * 100); paint.row = f; c = f
+      // The color a line would get anyway is not a choice: it goes on changing with what lies behind.
+      func tint(_ x: NSColor) -> [CGFloat]? { ColorField.hex(x) == ColorField.hex(NSColor(ink)) ? nil : Array(x.parts.prefix(3)) + [1] }
+      f.pick = { [weak self] x in self?.penSet { $0.color = tint(x) } }; f.commit = { [weak self] x in self?.penSet { $0.color = tint(x); $0.opacity = x.alphaComponent } }; f.preview = { _ in }
+      f.alpha.commit = { [weak self] t in if let v = Double(t) { self?.penSet { $0.opacity = CGFloat(v) / 100 } } } }
     let w = penNumber(l.weight, 0...1000, "Stroke weight", icon: "lineweight") { $0.weight = $1 }, more = opener("slider.horizontal.3", "Advanced stroke settings", "pen stroke", "Stroke settings") { [weak self] in self?.penSettings() ?? [] }
     more.widthAnchor.constraint(equalToConstant: 24).isActive = true; more.setContentHuggingPriority(.required, for: .horizontal); let two = Group.pair(w, NSView()); two.setContentHuggingPriority(.init(1), for: .horizontal); let row = NSStackView(views: [two, more]); row.distribution = .fill; row.spacing = 8
     // Whatever its ends would be, a brush has those of its own shape.
