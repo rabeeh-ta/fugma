@@ -8,6 +8,17 @@ extension Node {
     let t = q.toPage; for k in q.children[(i + 1)...] where k.p.visible != false { r = r.union(k.extent.applying((k.p.transform ?? .identity).concatenating(t))) }; return r }
 }
 
+extension Scene {
+  /// Where the layers a step has changed were before it, on this page. When one layer goes, grows or is hidden, others around it move, and what they leave has to be painted again too.
+  public func left(by s: Step, on page: Node) -> [CGRect] {
+    var from: [ObjectIdentifier: Node] = [:]; for (p, before) in s.parents { for k in before { from[ObjectIdentifier(k)] = p } }
+    func up(_ n: Node) -> Node? { from[ObjectIdentifier(n)] ?? n.parent }
+    func was(_ n: Node) -> Props { s.props[ObjectIdentifier(n)]?.p ?? n.p }
+    return s.props.values.compactMap { n, p in guard n !== page, let z = p.size else { return nil }; var t = p.transform ?? .identity, u = up(n), deep = 0
+      while let q = u, q !== page { t = t.concatenating(was(q).transform ?? .identity); u = up(q); deep += 1; if deep > 512 { return nil } }; guard u === page else { return nil }
+      let edge = max(32, (p.strokeWeight ?? 0) * 2) + (p.effects ?? []).filter(\.visible).map(\.reach).reduce(0, +); return n.extent.union(CGRect(origin: .zero, size: z).insetBy(dx: -edge, dy: -edge)).applying(t) } }
+}
+
 /// Masks. A plain opaque shape becomes a clip. Anything else is drawn, turned into grey, and laid over the layers it masks.
 extension Painter {
   /// One run of layers under a mask. `into` is where they are drawn. nil means nothing of them can show.

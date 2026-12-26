@@ -8,7 +8,7 @@ extension AgentEdits {
     let s = g.scene; func num(_ k: String) -> CGFloat? { (a[k] as? NSNumber).map { CGFloat($0.doubleValue) } }
     func said<T>(_ f: () throws -> T) throws -> T { do { return try f() } catch let r as Refusal { throw AgentRefusal(r.message + ".") } }
     func layer(_ id: String) throws -> (Node, Int) { let (n, page) = try live(g, id, made, inside: tool == "swap_fill_and_stroke"); guard n.p.type != "CANVAS" else { throw AgentRefusal("That is a page, not a layer.") }; guard !s.isGone(n.index) else { throw AgentRefusal("That layer has been deleted.") }; return (n, page) }
-    func note(_ st: Step, _ n: Node, _ page: Int, list: Bool = false) { let l = st.changed + st.parents.map(\.node); steps.append(Touch(node: n, page: page, list: list, along: l)); for k in l { mark(k, page, &dirty) } }
+    func note(_ st: Step, _ n: Node, _ page: Int, list: Bool = false) { let l = st.changed + st.parents.map(\.node); steps.append(Touch(node: n, page: page, list: list, along: l)); for k in l { mark(k, page, &dirty) }; left(st, page, &dirty) }
     switch tool {
     case "set_locked":
       let (n, page) = try layer(a["id"] as? String ?? ""); try said { note(try s.change([(n, [.look(.pinned(a["locked"] as? Bool ?? true))])]), n, page) }; return Outcome(node: n, page: page, steps: [])

@@ -112,6 +112,9 @@ final class AgentEdits {
   /// The place a layer takes up has to be painted again. `apply` adds what glass over it blurs, once for all changes.
   func mark(_ n: Node?, _ page: Int, _ r: inout CGRect) { if let n, page == editor.pageIndex, n.p.type != "CANVAS" { r = r.union(n.reach) } }
 
+  /// Where a step left something behind has to be painted again as well.
+  func left(_ s: Step, _ page: Int, _ r: inout CGRect) { if page == editor.pageIndex, let p = editor.canvas.page, let g = editor.engine { for q in g.scene.left(by: s, on: p) { r = r.union(q) } } }
+
   // Bringing the window up to date without moving anything the person is using
   private var rows: [Node] = [], structure = false, waiting = false, stale = false
   private func settle(_ steps: [Touch], _ dirty: CGRect) {
@@ -196,7 +199,7 @@ final class AgentEdits {
     func make(_ e: Edit) throws { if let why = s.closed(n, text: false) { throw AgentRefusal(why + ".") }; try s.edit(n, e); steps.append(Touch(node: n, page: page)) }
     /// For changes that others may have to make room for.
     func reflow(_ f: () throws -> Step) throws {
-      do { let r = try f(), q = r.changed + r.parents.map(\.node); steps.append(Touch(node: n, page: page, list: !r.parents.isEmpty, along: q)); for k in q { mark(k, page, &dirty) }; if q.count > 1 { mark(n.parent ?? n, page, &dirty) } } catch let r as Refusal { throw AgentRefusal(r.message + ".") } }
+      do { let r = try f(), q = r.changed + r.parents.map(\.node); steps.append(Touch(node: n, page: page, list: !r.parents.isEmpty, along: q)); for k in q { mark(k, page, &dirty) }; left(r, page, &dirty); if q.count > 1 { mark(n.parent ?? n, page, &dirty) } } catch let r as Refusal { throw AgentRefusal(r.message + ".") } }
     switch tool {
     case "move_layer":
       guard num("x") != nil || num("y") != nil else { throw AgentRefusal("Give x, y or both.") }

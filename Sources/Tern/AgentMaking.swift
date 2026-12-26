@@ -137,7 +137,7 @@ extension AgentEdits {
     guard type != "CANVAS" else { throw AgentRefusal("That is a page, not a layer.") }; guard !s.isGone(n.index) else { throw AgentRefusal("That layer has been deleted.") }
     mark(n, page, &dirty); defer { mark(n, page, &dirty) }
     /// For changes that move other layers too.
-    func flow(_ f: () throws -> Step) throws { let r = try said(f), q = r.changed + r.parents.map(\.node); steps.append(Touch(node: n, page: page, list: !r.parents.isEmpty, along: q)); for k in q { mark(k, page, &dirty) }; if q.count > 1 { mark(n.parent ?? n, page, &dirty) } }
+    func flow(_ f: () throws -> Step) throws { let r = try said(f), q = r.changed + r.parents.map(\.node); steps.append(Touch(node: n, page: page, list: !r.parents.isEmpty, along: q)); for k in q { mark(k, page, &dirty) }; left(r, page, &dirty); if q.count > 1 { mark(n.parent ?? n, page, &dirty) } }
     func open() throws { if let why = s.closed(n, text: false) { throw AgentRefusal(why + ".") } }
     func frame(_ m: Node) throws -> Node { guard m.p.type != "CANVAS", !m.insideInstance, let up = m.parent?.p.type, up == "CANVAS" || up == "SECTION", ["FRAME", "SYMBOL", "INSTANCE"].contains(m.p.type ?? "") else { throw AgentRefusal("“\((m.p.name ?? "").prefix(40))” isn't a screen. Screens are frames directly on a page or in a section.") }; return m }
     switch tool {

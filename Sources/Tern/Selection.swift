@@ -97,6 +97,8 @@ extension Editor {
   }
   private func attached(_ n: Node) -> Bool { var k = n; while let p = k.parent { guard p === canvas.page || p.loaded else { return false }; if !p.children.contains(where: { $0 === k }) { return false }; k = p }; return k === canvas.page }
   func areas(_ l: [Node]) -> [CGRect] { engine.map { e in e.sync { e.painter.affected(l.filter(attached).map(\.reach)) } } ?? [] }
+  /// Where those layers were before.
+  func left(_ s: Step) -> [CGRect] { guard let g = engine, let p = canvas.page else { return [] }; return g.sync { g.painter.affected(g.scene.left(by: s, on: p)) } }
   /// The layers that look different now: ones with new values, and ones that came or went.
   private func touched(_ s: Step) -> [Node] {
     engine?.sync { s.changed + s.parents.flatMap { p in let was = Set(p.before.map(ObjectIdentifier.init)); return p.node.children.filter { !was.contains(ObjectIdentifier($0)) } + p.before.filter { b in !p.node.children.contains { $0 === b } } } } ?? [] }
@@ -106,7 +108,7 @@ extension Editor {
     unsaved = exported || (engine?.scene.doc.hasChanges ?? false); titled()
     let keep = engine?.sync { l.filter(attached) } ?? []
     updateRows(s); canvas.select(keep); if !s.parents.isEmpty || keep.count != 1 || layers.item(atRow: layers.selectedRow) as? Node !== keep.first { reveal(canvas.selected) }
-    if points?.spares != true { fill(canvas.selected) }; canvas.invalidate(s.changed.contains { $0 === canvas.page } ? [.infinite] : was + areas(touched(s)) + fresher()); showStatus(); showCount(); modes.followed(s); layers.pointing.soon(canvas: true)
+    if points?.spares != true { fill(canvas.selected) }; canvas.invalidate(s.changed.contains { $0 === canvas.page } ? [.infinite] : was + areas(touched(s)) + left(s) + fresher()); showStatus(); showCount(); modes.followed(s); layers.pointing.soon(canvas: true)
   }
   /// Changes only the rows that differ, so long lists stay quick and open rows stay open.
   private func updateRows(_ s: Step) {
