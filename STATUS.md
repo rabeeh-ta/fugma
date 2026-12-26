@@ -200,6 +200,8 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | CSS colors | Color fields take `color()`, `oklab()` and `oklch()`. The typed form isn't kept |
 | Prototype, connections | Dragged to another frame or off it, chosen together, copied, cut and pasted, all that match selected. Sections can be where they lead |
 | Prototype, state | Screens keep component states and scroll positions and share them with matching layers; State management with resets, Update and Update all for older interactions; Sticky; the color around the screens in the Prototype tab. Animate matching layers plays but can’t be set yet (needs a sample file). Videos don’t remember their place |
+| Prototype, preview | A small window over the canvas (⇧Space) that follows the design while it is worked on, with Follow prototype, Responsive and the device; Present (⌘⌥↩) is the full player. Forward and back in the order of the canvas |
+| Prototype, still missing | Video actions and gamepad buttons (both need a sample file; a real gamepad to test with) |
 | Prototype, devices | Responsive lays the screen out for the window. A page can have an iPhone 16, 16 Plus, 15 Pro or Presentation around it, drawn by us, with its own scaling. Not yet: other devices, Custom size, turning it, the switcher (needs a sample file) |
 | Prototype, screen readers | Tab goes through what can be used, with a ring; Options › Accessibility settings adapts the content. Not yet: links and lists inside a text. VoiceOver itself not tried |
 | Prototype, variables | Set variable, Set variable mode and Conditional with expressions play: everything on the screen follows at once, and Restart puts it back. The window shows these actions but can’t make or change them yet (needs a sample file) |
