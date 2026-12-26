@@ -148,7 +148,8 @@ extension Editor {
   @objc func selectOthers() {
     guard let p = canvas.selected?.parent ?? canvas.page else { return }; let now = Set(picked.map(ObjectIdentifier.init)); pick(kids(p).filter { $0.p.visible != false && $0.p.size != nil && !now.contains(ObjectIdentifier($0)) }) }
   /// Folds the whole list, and shows the row that is selected.
-  @objc func foldAll() { layers.collapseItem(nil, collapseChildren: true) }
+  /// "Collapse all layers in the Layers panel, except for your selection": https://help.figma.com/hc/en-us/articles/360040449873
+  @objc func foldAll() { quiet = true; layers.collapseItem(nil, collapseChildren: true); quiet = false; if canvas.selected != nil { reveal(canvas.selected) } }
   /// Pastes where the selected layers are, in front of them or in their place.
   func pasteOver(instead: Bool) {
     guard let g = engine else { return }; if picked.isEmpty { if instead { say(Refusal("Select the layer to replace first")) } else { paste(nil) }; return }

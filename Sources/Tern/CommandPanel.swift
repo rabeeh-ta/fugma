@@ -47,9 +47,9 @@ struct Command {
     guard let best = [a, b, c].compactMap({ $0 }).max() else { return nil }; if case .page = kind { return best - 25 }; return best }
 
   /// Other words people use for the same thing.
-  private static let also = ["reads": "use text direction rtl ltr", "newDesign": "create file", "newFromSketch": "import open", "browse": "import", "export": "save as download fig", "exportLayers": "download png svg pdf image", "undoEdit": "back", "duplicateLayer": "clone copy", "copyPicture": "image screenshot", "groupLayers": "combine", "frameLayers": "wrap", "autoLayout": "stack flex arrange",
+  private static let also = ["save": "save local copy", "renamePicked": "rename selection layers", "flipRulers": "show or hide rulers", "flipGrids": "show or hide layout guides grid", "combineUnion": "union selection boolean", "combineSubtract": "subtract selection boolean", "combineIntersect": "intersect selection boolean", "combineExclude": "exclude selection boolean", "flattenShapes": "flatten selection", "outlineBorders": "outline stroke selection", "flipLabels": "property labels show hide", "flipNotes": "show or hide annotations", "flipPixels": "show or hide pixel grid", "reads": "use text direction rtl ltr", "newDesign": "create file", "newFromSketch": "import open", "browse": "import", "export": "save as download fig", "exportLayers": "download png svg pdf image", "undoEdit": "back", "duplicateLayer": "clone copy selection in place", "copyPicture": "image screenshot", "groupLayers": "combine", "frameLayers": "wrap", "autoLayout": "stack flex arrange",
     "toFront": "top order", "toBack": "bottom order", "alignMiddleAcross": "center horizontal", "alignMiddleDown": "center vertical", "spaceAcross": "distribute horizontal", "spaceDown": "distribute vertical", "toggleShown": "visible hidden eye", "goToMain": "master source", "resetCopies": "revert overrides", "detachCopies": "unlink instance",
-    "hotspotHints": "clickable areas links outlines prototype", "actual": "100% zoom", "fitPage": "show whole page", "zoomToSelection": "show selected layer fit", "across": "flip across mirror", "down": "flip down mirror", "remove": "delete layer erase", "pickColour": "eyedropper", "toggleSlim": "smaller panels", "light": "theme appearance", "dark": "theme night appearance", "system": "theme auto appearance", "searchFile": "find layers text", "shortcuts": "keyboard keys help", "present": "slideshow presentation", "play": "preview run", "togglePanels": "sidebar interface ui", "goTo": "jump navigate", "replaceAll": "change substitute swap color font text"]
+    "hotspotHints": "clickable areas links outlines prototype", "actual": "100% zoom", "fitPage": "show whole page", "zoomToSelection": "show selected layer fit", "across": "flip across mirror", "down": "flip down mirror", "remove": "delete layer erase", "pickColour": "eyedropper", "toggleSlim": "smaller panels", "light": "use light mode theme appearance", "dark": "use dark mode theme night appearance", "system": "theme auto appearance", "searchFile": "find layers text", "shortcuts": "keyboard keys help", "present": "slideshow presentation", "play": "preview run", "togglePanels": "sidebar interface ui", "goTo": "jump navigate", "replaceAll": "change substitute swap color font text"]
   /// The keys the way menus write them.
   static func keys(_ i: NSMenuItem) -> String {
     let (k, f) = KeyMap.usual(i); guard !k.isEmpty else { return MenuBar.keys[i.title] ?? "" }
@@ -113,7 +113,9 @@ final class CommandPanel: NSView, NSTextFieldDelegate {
   private func act(_ i: Int) { guard shown.indices.contains(i), let c = shown[i] else { return }; if c.on { run(c) } else { NSSound.beep() } }
   func filter() {
     if tabs.index == 1, let assets { assets.search(input.stringValue); return }
-    let q = Fuzzy.Query(input.stringValue); shown = []; heads = [:]; var kinds: [QuickRow.Kind] = []
+    // Words that say nothing about which command is meant never empty the list.
+    var q = Fuzzy.Query(input.stringValue); if !q.isEmpty, !all.contains(where: { $0.score(q) != nil }) { let w = input.stringValue.lowercased().split(separator: " ").filter { !["use", "show", "hide", "or", "and", "the", "a", "of", "in", "on", "to", "my", "all", "selection", "selected", "mode", "tool", "turn", "enable", "layer", "layers"].contains($0) }; if !w.isEmpty { q = Fuzzy.Query(w.joined(separator: " ")) } }
+    shown = []; heads = [:]; var kinds: [QuickRow.Kind] = []
     func head(_ t: String) { heads[shown.count] = t; shown.append(nil); kinds.append(.header) }
     func add(_ l: [Command]) { shown += l.map { $0 }; kinds += l.map { _ in .item } }
     if q.isEmpty {
@@ -157,8 +159,9 @@ extension Editor {
     guard let bar = NSApp.mainMenu else { return [] }; var out = Command.menus(bar, focus: focus, bars: focusBoard.bars)
     let open = engine != nil && browser.player == nil, some = open && canvas.selected != nil
     func own(_ t: String, _ place: String, _ keys: String, _ also: String, on: Bool = true, _ f: @escaping () -> Void) { out.append(Command(.run(f), t, place: place, keys: keys, on: open && on && (focusBoard.view == nil || place == "Preferences"), id: "own " + t, also: also)) }
-    for (t, type, k, also) in [("Frame Tool", "FRAME", "F", "draw screen artboard"), ("Rectangle Tool", "ROUNDED_RECTANGLE", "R", "draw box square"), ("Ellipse Tool", "ELLIPSE", "O", "draw circle"), ("Line Tool", "LINE", "L", "draw"), ("Arrow Tool", "ARROW", "⇧L", "draw"), ("Text Tool", "TEXT", "T", "add type write")] { own(t, "Tools", k, also) { [weak self] in self?.tool(shape: type) } }
-    own("Move Tool", "Tools", "V", "select pointer") { [weak self] in self?.tool() }; own("Hand Tool", "Tools", "H", "pan") { [weak self] in self?.tool(hand: true) }
+    // Every tool of the toolbar, under its own name.
+    let more = ["FRAME": "draw screen artboard", "ROUNDED_RECTANGLE": "draw box square", "ELLIPSE": "draw circle", "LINE": "draw", "ARROW": "draw", "TEXT": "add type write", "MOVE": "select pointer", "HAND": "pan", "SCALE": "resize proportionally", "SECTION": "draw group area", "SLICE": "export region", "REGULAR_POLYGON": "draw triangle", "STAR": "draw", "PEN": "draw vector path", "PENCIL": "draw freehand", "BRUSH": "draw paint"]
+    for t in ToolDock.sets.flatMap(\.1) { if let also = more[t.id] { own(t.name + " Tool", "Tools", t.key, also + " enable") { [weak self] in self?.dock.use(t.id) } } }
     // What has no button of its own on the screen.
     own("Layers Panel", "Panels", "", "pages file left") { [weak self] in self?.browser.lookFile() }; own("Assets Panel", "Panels", "", "components library left") { [weak self] in self?.browser.lookAssets() }; own("Styles Panel", "Panels", "", "colors text effects variables library left") { [weak self] in self?.browser.lookStyles() }
     own("Quick insert", "Tools", "⇧I", "component instance asset add place swap") { [weak self] in self?.quickInsert() }
@@ -176,6 +179,7 @@ extension Editor {
     for (n, _, z) in Self.sizes { own("Add Frame: \(n)", "Tools", "", "screen size preset \(Int(z.width)) × \(Int(z.height))") { [weak self] in self?.addScreen(n, z) } }
     own("Enhanced contrast mode", "Preferences", "", "accessibility setting " + (Enhanced.on ? "on" : "off")) { Enhanced.choose(!Enhanced.on) }
     own("Adapt content for screen readers", "Preferences", "", "accessibility setting voiceover " + (ReaderContent.on ? "on" : "off")) { ReaderContent.on.toggle() }
+    if ready { own("Duplicate file", "File", "", "copy of this design") { [weak self] in self?.duplicateFile() }; own("Rename file", "File", "", "name of this design") { [weak self] in self?.fileHead.menu().first { $0.title == "Rename" }?.run() } }
     for p in profileEntries() where p.enabled && !p.checked { own(p.title, "File", "", "color profile sRGB Display P3 assign convert", p.run) }
     for p in preferences() where p.usable && p.title != "Snap to pixel grid" { own(p.title, "Preferences", p.shortcut, "setting " + (p.checked ? "on" : "off"), p.run) }
     // Menus stay together, whoever adds to them.

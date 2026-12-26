@@ -38,7 +38,7 @@ final class FileName: Control {
 
 /// The top of the panel on the left: the file, where it is, and the button that puts the panels away.
 final class FileHead: NSView {
-  private unowned let editor: Editor; let name = FileName(); private let folder = label("", 11)
+  private unowned let editor: Editor; private let typing = NameField(); let name = FileName(); private let folder = label("", 11)
   init(_ e: Editor) {
     editor = e; super.init(frame: .zero); folder.lineBreakMode = .byTruncatingMiddle; folder.setContentCompressionResistancePriority(.init(1), for: .horizontal); folder.textColor = UI.dim
     let hide = Button("", icon: "sidebar.squares.leading", .ghost, help: "Minimize UI (\(KeyMap.label("⇧⌘\\")))") { [weak e] in e?.browser.toggleSlim() }, line = NSView(); line.fill(UI.line)
@@ -48,10 +48,13 @@ final class FileHead: NSView {
       line.leadingAnchor.constraint(equalTo: leadingAnchor), line.trailingAnchor.constraint(equalTo: trailingAnchor), line.bottomAnchor.constraint(equalTo: bottomAnchor), line.heightAnchor.constraint(equalToConstant: 1)]); name.entries = { [weak self] in self?.menu() ?? [] } }
   required init?(coder: NSCoder) { nil }
   func show(_ s: Session?) { name.name = s?.title ?? ""; editor.slimHead.name.name = name.name; folder.stringValue = s.map { $0.draft ? "Not saved yet" : $0.url.deletingLastPathComponent().lastPathComponent } ?? "" }
+  /// Types another name for the file where its name stands.
+  func rename() { guard let s = editor.browser.session else { return }; typing.begin(s.title, help: "File name", in: self, NSRect(x: 10, y: bounds.height - 35, width: max(bounds.width - 58, 80), height: 24)) { [weak self] in self?.editor.rename(file: $0) } }
   func menu() -> [MenuEntry] {
     let e = editor, b = e.browser, s = b.session, here = s.map { !$0.draft && FileManager.default.fileExists(atPath: $0.url.path) } ?? false
     var colors = MenuEntry("File color profile", icon: "circle.lefthalf.filled", enabled: e.engine != nil); colors.more = e.profileEntries()
-    return (e.own ? [MenuEntry("Save", icon: "square.and.arrow.down", shortcut: "⌘S") { e.save() }] : []) + [MenuEntry("Export .fig…", icon: "square.and.arrow.up") { e.export() }, MenuEntry("Export…") { e.helpers.exportPage() }, .separator,
+    return (e.own ? [MenuEntry("Save", icon: "square.and.arrow.down", shortcut: "⌘S") { e.save() }] : []) + [MenuEntry("Export .fig…", icon: "square.and.arrow.up") { e.export() }, MenuEntry("Export…", shortcut: "⇧⌘E") { e.helpers.exportPage() }, .separator,
+      MenuEntry("Rename", icon: "pencil", enabled: s != nil) { [weak self] in guard let self else { return }; if self.window == nil || self.isHiddenOrHasHiddenAncestor { e.browser.toggleSlim() }; DispatchQueue.main.async { self.rename() } }, MenuEntry("Duplicate", icon: "plus.square.on.square", enabled: s != nil && e.complete) { e.duplicateFile() }, .separator,
       MenuEntry("Show in Finder", icon: "folder", enabled: here) { if let u = s?.url { NSWorkspace.shared.activateFileViewerSelecting([u]) } }, MenuEntry("Variables…", icon: "list.bullet") { e.modes.variables() }, colors, .separator,
       MenuEntry("New design file", shortcut: "⌘N") { e.newDesign() },
       MenuEntry("New from Sketch file…") { e.newFromSketch() },

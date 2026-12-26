@@ -208,7 +208,10 @@ extension Editor {
     act(repeating: false) { g in var l: [Node] = []; let r = try g.scene.recorded { l = try growing ? g.scene.duplicateGrowing(picked, by: by) : g.scene.duplicate(picked, by: by).1; if let t = turn { _ = try g.scene.change(g.scene.turned(l, by: t.angle, about: CGPoint(x: t.about.x + by.x, y: t.about.y + by.y))) } }; made = true; return (r, l) }
     if made { hands.copied(from: f, by: by, chosen: chosen, was: was) } }
   func deletePicked() { if tracks.removePicked() { return }
-    guard !picked.isEmpty, !removeRows(), !hands.handles.deleteMarked() else { return }; act { g in (try g.scene.delete(picked), []) } }
+    guard !picked.isEmpty, !removeRows(), !hands.handles.deleteMarked() else { return }
+    act { g in let l = picked, fixed = l.filter { g.scene.obstacle($0) == .instance }; guard !fixed.isEmpty else { return (try g.scene.delete(l), []) }
+      // "Figma will only toggle the layer's visibility instead of removing it": https://help.figma.com/hc/en-us/articles/31289464393751
+      let rest = l.filter { n in !fixed.contains { $0 === n } }; return (try g.scene.recorded { _ = try g.scene.change(fixed.filter { $0.p.visible != false }.map { ($0, [.visible(false)]) }); if !rest.isEmpty { _ = try g.scene.delete(rest) } }, fixed) } }
   func orderPicked(up: Bool, all: Bool) { guard !picked.isEmpty else { return }; act { g in (try g.scene.reorder(picked, up: up, all: all), nil) } }
   @objc func groupLayers() { actHomes { [self] g in guard !picked.isEmpty else { throw Refusal("Select the layers to group") }; return try numbered("Group", { try g.scene.group(picked, frame: false) }) } }
   @objc func frameLayers() { actHomes { [self] g in guard !picked.isEmpty else { throw Refusal("Select the layers to frame") }; return try numbered("Frame", { try g.scene.group(picked, frame: true) }) } }

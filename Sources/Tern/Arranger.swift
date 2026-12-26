@@ -107,11 +107,14 @@ final class Arranger {
   func showBox(_ a: CGPoint, _ b: CGPoint) { if begun { band.path = CGPath(rect: canvas.screen(CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))), transform: nil) } }
 
   func dragged(_ e: NSEvent, _ p: CGPoint) { dragged(p, e.modifierFlags) }
+  /// Letting go of ⌥ a moment before the button still makes the copy: Figma's release notes, July 2021. They don't say how long before.
+  private var optionAt = 0.0
+  private func copies(_ e: NSEvent) -> Bool { e.modifierFlags.contains(.option) || CACurrentMediaTime() - optionAt < 0.15 }
   /// A key was pressed or let go in the middle of a drag.
   func again(_ f: NSEvent.ModifierFlags) { if begun, let last { dragged(last, f) } }
   var isDragging: Bool { begun }
   private func dragged(_ p: CGPoint, _ keys: NSEvent.ModifierFlags) {
-    guard let job else { return }; last = p
+    guard let job else { return }; last = p; if keys.contains(.option) { optionAt = CACurrentMediaTime() }
     let far = hypot(p.x - start.x, p.y - start.y) * canvas.zoom >= 3
     if !begun {
       guard far else { return }; begun = true; canvas.hover(nil); if case .zoom = job {} else if case .marquee = job {} else if case .pivot = job { pivot.take() } else { onClick = nil; guard begin(job) else { self.job = nil; return } }
@@ -142,7 +145,7 @@ final class Arranger {
       if grip.x == 0 { let m = min(dx, f.width - 1); r.origin.x += m; r.size.width -= m } else if grip.x == 1 { r.size.width = max(1, f.width + dx) }
       if grip.y == 0 { let m = min(dy, f.height - 1); r.origin.y += m; r.size.height -= m } else if grip.y == 1 { r.size.height = max(1, f.height + dy) }
       let bare = r
-      if let q = even(r, f, grip, shift) { r = q; show([]) }
+      if let q = free && !shift ? nil : even(r, f, grip, shift) { r = q; show([]) }
       else if !free, snapper != nil || own != nil { let (q, g) = (snapper ?? Snapper()).resize(r, from: f, grip, reach: reach, whole: landsWhole, own: keys.contains(.option) ? nil : own, still: keys.contains(.command)); r = q; show(g) } else { show([]) }
       if keys.contains(.option) { r = held(fromMiddle(r, f), f, CGPoint(x: 0.5, y: 0.5)); show([]) } else { r = held(r, f, grip) }
       let (fuller, other) = roomy(r, bare, from: f, grip, keys); r = fuller; if other { tried = nil }
@@ -194,10 +197,10 @@ final class Arranger {
     if case .pivot = job { pivot.drop(); return }
     if case .lean(_, let s) = job { lift.land(); staying = e.modifierFlags.contains(.command); onLean(s, leaning, true); return }
     guard let g = canvas.ghost else { return }; canvas.ghost = nil; lift.land()
-    if case .move = job, let d = drop { drop = nil; onDrop(d, e.modifierFlags.contains(.option)); return }
+    if case .move = job, let d = drop { drop = nil; onDrop(d, copies(e)); return }
     // Let go outside any place it could go: it stays where it was.
     if case .move = job, moved.contains(where: { canvas.engine?.scene.seated($0) == true }) { return }
-    if case .move = job { let dx = g.minX - base.minX, dy = g.minY - base.minY; if dx != 0 || dy != 0 { onMove(dx, dy, e.modifierFlags.contains(.option)) } }
+    if case .move = job { let dx = g.minX - base.minX, dy = g.minY - base.minY; if dx != 0 || dy != 0 { onMove(dx, dy, copies(e)) } }
     if case .resize = job, g != base { staying = e.modifierFlags.contains(.command); scaling ? onScale(base, g) : onResize(base, g); staying = false } else if case .resize = job { onStopTry() }
   }
   /// The layers go along with the box while it is dragged. What was tried last, and the size of the only layer before.

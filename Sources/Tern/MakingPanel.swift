@@ -48,13 +48,18 @@ extension Editor {
   /// What one copy is set to: its variant and its properties.
   func settings(_ n: Node, _ g: Engine, deep: Bool = true) -> [NSView] {
     let (part, axes, props) = g.sync { (g.scene.component(of: n), g.scene.variantAxes(n), g.scene.properties(n)) }
-    var out = settings(axes, props, part, g, link: variantTies(n, axes, g), turn: { [weak self] in self?.turn(n, $0, $1) }) { [weak self] id, v in self?.act { [weak self] g in (try self?.multi.set(n, id, v, g) ?? Step(), nil) } }
+    var out = settings(axes, props, part, g, link: variantTies(n, axes, g), slot: { [weak self] in self?.slotRow(n, $0, g) }, turn: { [weak self] in self?.turn(n, $0, $1) }) { [weak self] id, v in self?.act { [weak self] g in (try self?.multi.set(n, id, v, g) ?? Step(), nil) } }
     // Copies inside that show their properties here, each under its own name.
     if deep { for k in g.sync({ g.scene.exposed(n) }) { let r = settings(k, g, deep: false); if !r.isEmpty { let t = label(k.p.name ?? "", 12, UI.part, .medium); t.lineBreakMode = .byTruncatingTail; out.append(t); out += r } } }
     return out
   }
+  /// "Hover over the slot property name … Add instances": https://help.figma.com/hc/en-us/articles/38231200344599. What is in the slot stays, whatever is added.
+  private func slotRow(_ n: Node, _ p: ComponentProperty, _ g: Engine) -> NSView? {
+    guard let k = g.sync({ g.scene.slots(of: n).first { g.scene.slotSource($0)?.def == p.id } }) else { return nil }
+    let at = Spot(), name = caption(p.name), add = Button("", icon: "plus", .ghost, size: .compact, help: "Add instances") { [weak self] in if let v = at.view { self?.offerInstances(for: k, from: v.bounds, in: v) { _ in } } }; at.view = add
+    let r = row([name, NSView()] + (k.isFilled ? [label("[Modified]", 11)] : []) + [add]); r.distribution = .fill; return r }
   /// The same rows for a copy on the page and for one that is only tried. `part`: the component it shows.
-  func settings(_ axes: [VariantAxis], _ props: [ComponentProperty], _ part: Int?, _ g: Engine, link: (String) -> VariantTie? = { _ in nil }, turn: @escaping (String, String) -> Void, set: @escaping (GUID, Scene.Value) -> Void) -> [NSView] {
+  func settings(_ axes: [VariantAxis], _ props: [ComponentProperty], _ part: Int?, _ g: Engine, link: (String) -> VariantTie? = { _ in nil }, slot: (ComponentProperty) -> NSView? = { _ in nil }, turn: @escaping (String, String) -> Void, set: @escaping (GUID, Scene.Value) -> Void) -> [NSView] {
     var out: [NSView] = []
     // A switch carries its own name, so long names get the whole row.
     for a in axes { let tie = link(a.name)
@@ -63,7 +68,7 @@ extension Editor {
         let t = Toggle(a.name, isOn: a.now.lowercased() == on, help: a.name); t.changed = { x in turn(a.name, a.values.first { ($0.lowercased() == on) == x } ?? "") }; out.append(tie.map { HoverRow(t, $0.button(a.name)) } ?? t); continue
       } else { let d = Dropdown(help: a.name); d.items = a.values; d.index = a.values.firstIndex(of: a.now) ?? 0; d.pick = { turn(a.name, a.values[$0]) }; if let k = tie { d.follows = k.name; d.says = k.name.map(FieldVariable.short); d.ahead = { [weak d] in k.entries { d } } }; v = d }
       let r = row([wide(caption(a.name), 84), v]); out.append(tie.map { HoverRow(r, $0.button(a.name)) } ?? r) }
-    for p in props { switch p.value {
+    for p in props { if p.kind == .slot { if let r = slot(p) { out.append(r) }; continue }; switch p.value {
       case .bool(let b): let t = Toggle(p.name, isOn: b, help: p.name); t.changed = { set(p.id, .bool($0)) }; out.append(t)
       case .text(let s): out.append(row([wide(caption(p.name), 84), line(s, help: p.name) { set(p.id, .text($0)) }]))
       case .component(let i): out.append(row([wide(caption(p.name), 84), chooser(i, p.name, g, for: part.map { ($0, p.id) }) { set(p.id, .component($0)) }]))

@@ -40,6 +40,7 @@ final class StartView: NSView {
   private static let side: CGFloat = 240, edge: CGFloat = 24, gap: CGFloat = 24
   /// Which place was open last, also after a file was opened and closed.
   private static var drafting = false
+  private func tell(_ t: String) { if let v = window?.stage { Toast.show(t, .info, in: v) } }
   private func recents(_ l: [URL], _ told: String) {
     let was = Recent.all, again = again, host = window?.stage; Recent.put(l); again()
     if let v = host { Toast.show(told, .info, in: v, action: ("Undo", { Recent.put(was); again() })) } }
@@ -61,6 +62,13 @@ final class StartView: NSView {
   private func go(_ d: Bool) { Self.drafting = d; rows[0].chosen = !d; rows[1].chosen = d; heading.stringValue = d ? "Drafts" : "Recents"; find.value = ""; fill() }
   private func card(_ u: URL, draft: Bool, _ left: Bool) -> FileCard {
     let c = FileCard(u, left: left) { [weak self] in self?.open(u) }; if draft { return c }
+    // One that is open is renamed through its tab, so that the design goes along. Work that isn't exported yet belongs to the file under its name.
+    let title = u.deletingPathExtension().lastPathComponent
+    c.rename = { [weak self] n in
+      if let e = Desk.editors.first(where: { $0.browser.session?.url.path == u.path }) { e.rename(file: n); self?.again(); return }; if Desk.sessions.contains(where: { $0.session.url.path == u.path }) { self?.tell("“\(title)” is open in a tab. Rename it there"); return }
+      if SavedWork.designs[u.path] != nil { self?.tell("“\(title)” has changes that aren’t exported yet. Open it and rename it there"); return }
+      do { let to = try FileActions.move(u, n); Recent.put(Recent.stored.map { $0.path == u.path ? to : $0 }); self?.again() } catch { self?.tell((error as? Refusal)?.message ?? error.localizedDescription) } }
+    c.duplicate = { [weak self] in let to = FileActions.copyPlace(u); do { try FileManager.default.copyItem(at: u, to: to); self?.open(to) } catch { self?.tell(error.localizedDescription) } }
     c.forget = { [weak self] in self?.recents(Recent.all.filter { $0.path != u.path }, "Removed “\(u.deletingPathExtension().lastPathComponent)” from recents. The file is still there.") }
     if files.count > 1 { c.forgetAll = { [weak self] in self?.recents([], "Cleared the recent designs. The files are still there.") } }; return c }
   private var cards: [URL: FileCard] = [:]

@@ -17,9 +17,13 @@ extension Editor {
     if n.p.type == "INSTANCE" { inspector.add(Group(main ?? "Missing component", (g.sync { g.scene.canRestore(n) } ? [Button("Restore component", icon: "arrow.uturn.backward", .secondary, help: "Bring the deleted main component back") { [weak self] in self?.restoreMain() }] : []) + settings(n, g) + limitRows(n), accessory: main == nil ? nil : swapButton(n))) }
     if let s = slotPanel(n) { inspector.add(s) }
     guard !d.isEmpty else { return }; let whole = n.insideInstance && n.p.type != "INSTANCE", most = 20
+    // The name of a property keeps its letters: "Reset [slot name] property" (38231200344599).
+    func words(_ x: Difference) -> String {
+      if x.isProperty { return "Reset \(x.what) property" }; let t = "Reset " + x.what.lowercased(), name = x.layer.split(whereSeparator: \.isNewline).joined(separator: " "); if name.isEmpty || whole { return t }
+      return t + " of " + (name.count > 28 ? String(name.prefix(27)) + "…" : name) }
     inspector.resets { [weak self] in
-      [MenuEntry("Reset all changes") { self?.takeBack(n, d) }, .separator] + d.prefix(most).map { x in
-        let name = x.layer.split(whereSeparator: \.isNewline).joined(separator: " "); return MenuEntry("Reset " + x.what.lowercased() + (name.isEmpty || whole ? "" : " of " + (name.count > 28 ? name.prefix(27) + "…" : name))) { self?.takeBack(n, [x]) } } + (d.count > most ? [.header("And \(d.count - most) more")] : []) }
+      var l = [MenuEntry("Reset all changes") { self?.takeBack(n, d) }, MenuEntry.separator]; for x in d.prefix(most) { l.append(MenuEntry(words(x)) { self?.takeBack(n, [x]) }) }
+      if d.count > most { l.append(.header("And \(d.count - most) more")) }; return l }
   }
   func takeBack(_ n: Node, _ d: [Difference]) { act(filling: false) { g in (try g.scene.reset(n, d), nil) } }
 
@@ -38,11 +42,11 @@ extension Editor {
     guard let g = engine, let now = g.sync({ g.scene.component(of: n) }) else { return [] }; let l = g.sync { g.scene.related(now).map { ($0, g.scene.title($0)) } }
     return l.map { i, t in MenuEntry(t) { [weak self] in guard let self else { return }; let l = self.picked.filter { $0.p.type == "INSTANCE" }; self.act { g in (try g.scene.swap(l, to: i), nil) } } } }
   func swapButton(_ n: Node) -> Button {
-    var b: Button!; b = Button("", icon: "arrow.triangle.2.circlepath", .ghost, help: "Swap instance") { [weak self, weak b] in guard let self else { return }; let near = self.swapEntries(n)
-      self.browser.parts { [weak self, weak b] l in guard let self, let b, b.window != nil else { return }
+    let at = Spot(), b = Button("", icon: "arrow.triangle.2.circlepath", .ghost, help: "Swap instance") { [weak self] in guard let self else { return }; let near = self.swapEntries(n)
+      self.browser.parts { [weak self] l in guard let self, let b = at.view, b.window != nil else { return }
         let all = l.map { c in MenuEntry(c.name) { [weak self] in guard let self else { return }; let l = self.picked.filter { $0.p.type == "INSTANCE" }; self.act { g in (try g.scene.swap(l, to: c.node), nil) } } }
         MenuList.show((near.isEmpty ? [] : [.header("Related components")] + near + [.header("All components")]) + all, from: b.bounds, in: b, search: true) } }
-    return b }
+    at.view = b; return b }
   @objc func goToMain() {
     guard let g = engine, let n = canvas.selected, let c = n.p.type == "INSTANCE" ? n : n.nearest else { say(Refusal("Select an instance first")); return }
     guard let i = g.sync({ g.scene.component(of: c) }) else { say(Refusal("The main component isn't in this file")); return }

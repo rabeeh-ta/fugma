@@ -6,7 +6,8 @@ public struct ComponentProperty { public enum Kind { case text, bool, component,
   public let id: GUID, name: String, kind: Kind, value: Scene.Value?, changed: Bool }
 public struct VariantAxis { public let name: String, values: [String], now: String }
 /// One thing that differs from the component.
-public struct Difference { public let layer: String, what: String; let path: [GUID], fields: Set<String>, def: GUID? }
+public struct Difference { public let layer: String, what: String; let path: [GUID], fields: Set<String>, def: GUID?; /// It is what a property is set to.
+  public var isProperty: Bool { def != nil } }
 public enum MainPlace: Equatable { case page(Int), library, deleted }
 
 extension Scene {

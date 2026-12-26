@@ -39,7 +39,7 @@ final class ScreenNames {
       var row: [Item] = []
       for n in kids where n.p.visible != false {
         guard let t = n.p.type, ["SECTION", "FRAME", "SYMBOL", "INSTANCE"].contains(t) else { continue }; let f = n.pageFrame
-        row.append(Item(node: n, box: f, name: n.p.name ?? "", ground: l, deep: deep, section: t == "SECTION", part: t != "SECTION" && Editor.isComponent(n, c.engine), gap: top.map { max(0, f.minY - $0) } ?? .infinity)) }
+        row.append(Item(node: n, box: f, name: Editor.shown(name: n), ground: l, deep: deep, section: t == "SECTION", part: t != "SECTION" && Editor.isComponent(n, c.engine), gap: top.map { max(0, f.minY - $0) } ?? .infinity)) }
       // The nearest neighbour above. Neighbours that lie over the box itself don't count: zooming in would never make room.
       let ends = row.map(\.box).sorted { $0.maxY < $1.maxY }
       for i in row.indices {

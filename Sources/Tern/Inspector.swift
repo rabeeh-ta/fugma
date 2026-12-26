@@ -21,6 +21,8 @@ final class Inspector {
   /// What belongs to a component stands right under the head.
   let above = NSStackView(), head = NSStackView(), acts = NSStackView()
   private(set) var position: Group!, layout: Group!, appearance: Group!
+  /// What belongs to the kind of layer that is selected, beside the fields every layer has.
+  var shelves: [NSView] { [lead, limits, rest, corners] }
   private let holds = Shelf(), lead = Shelf(), limits = Shelf(), rest = Shelf(), corners = Shelf(), clip = Toggle("Clip content", help: "Hide what lies outside the frame (⌥C)")
   private var hold: Button!, lock: Button!, apart: Button!, blend: Button!, spread: Button!, flowMenu: Button!, snug: Button!, bind: Button!
   private var round: Captioned!, flow: FlowPanel?, nodes: [Node] = []

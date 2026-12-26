@@ -444,7 +444,7 @@ final class Canvas: NSView {
     let p = pagePoint(e)
     if e.clickCount == 2, shape == nil { onTwice(p) }
     if shape == "TEXT", let n = hit(p, deep: true), n.p.type == "TEXT" { onShape(nil); selected = n; onSelect(n); _ = onText(n, p); return }
-    if shape != nil { if let c = shape == "SECTION" ? container(p) : taker(p) { selected = nil; drawing = (arranger.startDrawing(p, in: c, free: e.modifierFlags.contains(.control)), c) }; return }
+    if shape != nil { if let c = shape == "SECTION" ? container(p) : taker(p) { drawnOver = selection; selected = nil; drawing = (arranger.startDrawing(p, in: c, free: e.modifierFlags.contains(.control)), c) }; return }
     let title = names.hit(convert(e.locationInWindow, from: nil)); if let title, e.clickCount == 2 { selected = title; onSelect(title); onName(title); return }     // twice on a name changes it
     let side = title == nil && !arranger.scaling && selection.count == 1 && canResize(selection[0]) ? grip(at: p).flatMap { ($0.x == 0.5) != ($0.y == 0.5) ? $0 : nil } : nil
     if e.clickCount == 2, let side, let was = edged, was.side == side, was.layer === selection[0] { edged = nil; onEdge(was.layer, side.y == 0.5 ? 0 : 1, e.modifierFlags.contains(.option)); return }
@@ -492,8 +492,11 @@ final class Canvas: NSView {
   /// The tool in use makes one layer at once, not from two points or a path.
   var takesReturn: Bool { ["FRAME", "SECTION", "SLICE", "ROUNDED_RECTANGLE", "ELLIPSE", "REGULAR_POLYGON", "STAR", "TEXT"].contains(shape ?? "") && only == nil }
   /// What a click with the tool at this place does.
-  func clickPlace(_ p: CGPoint) { guard takesReturn, let c = shape == "SECTION" ? container(p) : taker(p) else { return }; onPress(); selected = nil; drawing = (arranger.startDrawing(p, in: c, free: true), c); finishDrawing() }
+  func clickPlace(_ p: CGPoint) { guard takesReturn, let c = shape == "SECTION" ? container(p) : taker(p) else { return }; onPress(); drawnOver = selection; selected = nil; drawing = (arranger.startDrawing(p, in: c, free: true), c); finishDrawing() }
+  /// What was selected when drawing began.
+  private(set) var drawnOver: [Node] = []
   private func finishDrawing() {
+    defer { drawnOver = [] }
     if let w = drawing, let type = shape {
       var g = ghost ?? CGRect(origin: w.start, size: .zero); drawing = nil; ghost = nil; arranger.clear()
       var top = type == "FRAME" && ["CANVAS", "SECTION"].contains(w.parent.p.type ?? "")
@@ -536,6 +539,11 @@ final class Canvas: NSView {
     let k: CGFloat = e.hasPreciseScrollingDeltas ? 1 : 12
     origin.x -= e.scrollingDeltaX * k / zoom / UI.scale; origin.y -= e.scrollingDeltaY * k / zoom / UI.scale; moved()
   }
+  /// "Double-tap with one finger" on a Magic Mouse, or with two on a trackpad: closer to the layer under the pointer, and back: https://help.figma.com/hc/en-us/articles/360041065034
+  private var tapped: (origin: CGPoint, zoom: CGFloat, to: CGFloat)?
+  override func smartMagnify(with e: NSEvent) {
+    if let t = tapped, abs(t.to - zoom) < 0.001 { tapped = nil; onJump(); look(from: t.origin, t.zoom); return }
+    let was = (origin, zoom), p = pagePoint(e); if let n = hit(p, deep: false), n.pageFrame.width > 0 { fit(n.pageFrame) } else { setZoom(zoom * 2, at: convert(e.locationInWindow, from: nil)) }; tapped = (was.0, was.1, zoom) }
   override func magnify(with e: NSEvent) { setZoom(zoom * (1 + e.magnification), at: convert(e.locationInWindow, from: nil)) }
   override func keyDown(with e: NSEvent) {
     let step: CGFloat = e.modifierFlags.contains(.shift) ? Prefs.step : Prefs.small

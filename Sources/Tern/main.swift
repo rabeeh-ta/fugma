@@ -24,13 +24,15 @@ struct LastView: Codable { var page: Int, x, y, zoom: Double
 /// Recent designs, newest first.
 enum Recent {
   static var all: [URL] { (Share.store.stringArray(forKey: "recent") ?? []).map { URL(fileURLWithPath: $0) }.filter { FileManager.default.fileExists(atPath: $0.path) } }
+  /// Also those whose file isn't there any more.
+  static var stored: [URL] { (Share.store.stringArray(forKey: "recent") ?? []).map { URL(fileURLWithPath: $0) } }
   static func add(_ u: URL) { guard !Drafts.has(u) else { return }; Share.store.set(Array(([u.path] + all.map(\.path).filter { $0 != u.path }).prefix(8)), forKey: "recent") }
   static func put(_ l: [URL]) { Share.store.set(l.map(\.path), forKey: "recent") }
 }
 final class FileCard: Control {
   let url: URL, run: () -> Void; private var picture: NSImage?
   /// Takes it off the list of recent designs. The file stays where it is.
-  var forget: (() -> Void)?, forgetAll: (() -> Void)?
+  var forget: (() -> Void)?, forgetAll: (() -> Void)?, rename: ((String) -> Void)?, duplicate: (() -> Void)?; private let typing = NameField()
   private var detail = ""
   /// `left`: changes to it are waiting to be saved or exported.
   init(_ u: URL, left: Bool = false, run: @escaping () -> Void) {
@@ -77,7 +79,9 @@ final class FileCard: Control {
   override func rightMouseDown(with e: NSEvent) { Tooltip.hide(); ContextMenu.show(entries, at: e, in: self) }
   private var entries: [MenuEntry] {
     var l = [MenuEntry("Open", icon: "folder", run: run)]
-    if let forget { let u = url; l += [MenuEntry("Show in Finder", icon: "magnifyingglass") { NSWorkspace.shared.activateFileViewerSelecting([u]) }, .separator, MenuEntry("Remove from Recents", icon: "xmark", shortcut: "⌫", run: forget)] }
+    if let forget { let u = url; l += [MenuEntry("Show in Finder", icon: "magnifyingglass") { NSWorkspace.shared.activateFileViewerSelecting([u]) }, .separator]
+      if let rename { l.append(MenuEntry("Rename", icon: "pencil") { [weak self] in guard let self else { return }; self.typing.begin(self.name, help: "File name", in: self, NSRect(x: 34, y: self.bounds.height - 49, width: self.bounds.width - 44, height: 24), rename) }) }; if let duplicate { l.append(MenuEntry("Duplicate", icon: "plus.square.on.square", run: duplicate)) }
+      l += [.separator, MenuEntry("Remove from Recents", icon: "xmark", shortcut: "⌫", run: forget)] }
     if let forgetAll { l.append(MenuEntry("Clear All Recents", run: forgetAll)) }
     return l }
   override func keyDown(with e: NSEvent) { if [36, 49].contains(e.keyCode) { run() } else if [51, 117].contains(e.keyCode), let forget { forget() } else { super.keyDown(with: e) } }
@@ -278,8 +282,11 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     if type == "SLICE" { let r = f.applying(parent.p.type == "CANVAS" ? .identity : parent.toPage.inverted()); act { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.createSlice(in: parent, frame: r) }; return (s, [n]) }; tool(); return }
     if type == "STAR" || type == "REGULAR_POLYGON" { drawPoints(type == "STAR", f, parent); return }
     let r = f.applying(parent.p.type == "CANVAS" ? .identity : parent.toPage.inverted()), name = ["FRAME": "Frame", "ELLIPSE": "Ellipse"][type] ?? "Rectangle"
-    land(in: parent) { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.create(type, name: g.scene.numbered(name, near: parent), in: parent, frame: r); if type == "FRAME" { try g.scene.adopt(n) } }; return (s, [n]) }; tool()
+    land(in: parent) { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.create(type, name: g.scene.numbered(name, near: parent), in: parent, frame: r); if type == "FRAME" { try g.scene.adopt(n) } else { try rise(n, g) } }; return (s, [n]) }; tool()
   }
+  /// "…or, just above the layer you currently have selected": https://help.figma.com/hc/en-us/articles/360039831974. Where a frame arranges its layers the pointer decides.
+  private func rise(_ n: Node, _ g: Engine) throws {
+    guard let p = n.parent, !p.arranges, let k = canvas.drawnOver.last(where: { $0.parent === p && $0 !== n }), let i = p.children.firstIndex(where: { $0 === k }), i + 1 < p.children.count - 1 else { return }; _ = try g.scene.move([n], into: p, at: i + 1) }
   /// Where a layer's contents show in the list: nil if they are folded away. The page itself is the top level.
   func shelf(_ p: Node) -> (item: Any?, Void)? { p === canvas.page ? (nil, ()) : layers.isItemExpanded(p) ? (p, ()) : nil }
   /// Makes something new where the pointer was pressed. `at`: where, if that isn't the last place the canvas was asked about.
@@ -355,7 +362,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   @objc func duplicateLayer() { if duplicateRows() || hands.handles.copyMarked() { return }; let d = hands.distance(); duplicatePicked(d ?? besideScreens(), chosen: d != nil, turn: d == nil ? nil : hands.turning(), growing: true) }
   /// A copy of a whole screen goes in the first free place to its right. On top of the original nobody would see it.
   private func besideScreens() -> CGPoint {
-    guard let p = picked.first?.parent, ["CANVAS", "SECTION"].contains(p.p.type ?? ""), picked.allSatisfy({ $0.parent === p && ["FRAME", "SYMBOL", "INSTANCE", "SECTION"].contains($0.p.type ?? "") }) else { return .zero }
+    guard let p = picked.first?.parent, ["CANVAS", "SECTION"].contains(p.p.type ?? ""), picked.allSatisfy({ $0.parent === p && ["FRAME", "SECTION"].contains($0.p.type ?? "") && !$0.isGroup }) else { return .zero }
     let own = picked.reduce(CGRect.null) { $0.union($1.pageFrame) }, gap: CGFloat = own.width < 200 ? 20 : 100, others = kids(p).map(\.pageFrame); var x = own.width + gap
     while let hit = others.first(where: { $0.intersects(own.offsetBy(dx: x, dy: 0)) }) { x = hit.maxX - own.minX + gap }
     return CGPoint(x: x.rounded(), y: 0) }
@@ -621,7 +628,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
       NSLayoutConstraint.activate([i.leadingAnchor.constraint(equalTo: v.leadingAnchor), i.widthAnchor.constraint(equalToConstant: 16), i.heightAnchor.constraint(equalToConstant: 16), t.leadingAnchor.constraint(equalTo: i.trailingAnchor, constant: 7), t.trailingAnchor.constraint(equalTo: s.leadingAnchor), s.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -52)]); return v }()
     Weigher.mark(v, weigher.text(n))
     let (icon, word) = Self.look(n), part = Self.isComponent(n, engine), ink = part ? UI.part : Look.ink
-    v.textField!.stringValue = (n.p.name ?? "").split(whereSeparator: \.isNewline).joined(separator: " "); v.textField!.textColor = n.p.visible == false ? ink.withAlphaComponent(0.4) : ink
+    v.textField!.stringValue = Self.shown(name: n).split(whereSeparator: \.isNewline).joined(separator: " "); v.textField!.textColor = n.p.visible == false ? ink.withAlphaComponent(0.4) : ink
     v.imageView!.image = Self.icon(icon, word); v.imageView!.contentTintColor = ink; v.imageView!.alphaValue = n.p.visible == false ? 0.4 : 1; return v
   }
   private static var icons: [String: NSImage] = [:]

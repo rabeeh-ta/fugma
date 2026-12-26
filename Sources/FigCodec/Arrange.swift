@@ -4,7 +4,7 @@ import CoreGraphics
 /// Why something was not done, in words for the person using the app.
 public struct Refusal: Error, Equatable { public let message: String
   public init(message: String) { self.message = message }
-  static let instance = Refusal(message: "Layers in an instance can't be moved, added or deleted")
+  public static let instance = Refusal(message: "Layers in an instance can't be moved, added or deleted")
   public static let stack = Refusal(message: "This frame decides where its layers go")
   static let grid = Refusal(message: "This frame arranges its layers in a way that can't be redone yet")
   public static let combined = Refusal(message: "Parts of a combined shape can't be changed yet")

@@ -136,7 +136,7 @@ final class Helpers: NSObject, NSMenuItemValidation {
   func add(to m: NSMenu) {
     func item(_ t: String, _ a: Selector, _ k: String = "", _ f: NSEvent.ModifierFlags = .command, on: Bool = true) { let i = m.addItem(withTitle: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = f; i.target = self; i.isEnabled = on }
     item("Copy properties", #selector(copyLook), "c", [.command, .option]); item("Paste properties", #selector(pasteLook), "v", [.command, .option], on: Self.copied != nil); item("Select matching…", #selector(chooseSame))
-    item("Rename", #selector(renamePicked), "r", on: editor.picked.contains(where: editor.canRename)); m.addItem(.separator()) }
+    item(editor.picked.count > 1 ? "Rename layers" : "Rename", #selector(renamePicked), "r", on: editor.picked.contains(where: editor.canRename)); m.addItem(.separator()) }
 }
 
 extension Editor {

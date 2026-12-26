@@ -65,7 +65,7 @@ final class LayerDrag {
   }
   /// Types a new name for a layer that may not be in view yet. False while the list is away.
   func rename(_ n: Node) -> Bool {
-    guard list.window != nil, !list.isHiddenOrHasHiddenAncestor else { return false }; editor.reveal(n); let r = list.row(forItem: n); guard r >= 0 else { return false }
+    guard list.window != nil, !list.isHiddenOrHasHiddenAncestor, let v = list.enclosingScrollView, v.visibleRect.width > 60, v.visibleRect.height > 20 else { return false }; editor.reveal(n); let r = list.row(forItem: n); guard r >= 0 else { return false }
     list.layoutSubtreeIfNeeded(); return edit(n, r, at: NSPoint(x: list.bounds.width, y: list.rect(ofRow: r).midY)) }
   /// The next row that can have another name, after Tab.
   private func name(_ n: Node, _ way: Int) {
