@@ -11,6 +11,11 @@ extension Scene {
       switch kind(k) { case "FRAME" where (try? isSet(k)) != true, "SYMBOL", "INSTANCE": all.append((k, at)); case "SECTION" where deep < 4: look(k, at, deep + 1); default: break } } }
     look(page, .zero, 0); var linked = Set<Int>(); for (i, _) in all { rest(); let l = goals(of: i); if !l.isEmpty { linked.insert(i); linked.formUnion(l) } }
     let l = linked.isEmpty ? all : all.filter { linked.contains($0.screen) }; return l.sorted { ($0.at.x, $0.at.y, $0.screen) < ($1.at.x, $1.at.y, $1.screen) }.map(\.screen) }
+  /// Where the flow starts that leads to this screen, or else the first flow. Without flows the first frame in the order of the canvas.
+  public func flowStart(_ page: Int, around i: Int, _ starts: [Int], _ rest: () -> Void = {}) -> Int? {
+    guard !starts.isEmpty else { return playOrder(page, rest).first }; var known: [Int: Set<Int>] = [:]
+    for s in starts { var seen: Set<Int> = [s], todo = [s]; while let k = todo.popLast(), seen.count < 2000 { if k == i { return s }; rest(); let l = known[k] ?? goals(of: k); known[k] = l; for t in l where seen.insert(t).inserted { todo.append(t) } } }
+    return starts.first }
   /// Whether a prototype can start at this frame. A set of variants is none.
   public func playable(_ i: Int) -> Bool { ["FRAME", "SYMBOL", "INSTANCE"].contains(kind(i)) && (try? isSet(i)) != true }
   /// How large a screen is in the design, whatever window it is laid out for.

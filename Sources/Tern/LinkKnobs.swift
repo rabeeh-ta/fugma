@@ -25,7 +25,7 @@ extension LinkArrows {
   /// Follows the pointer. The layer stays the one that is pointed at while the pointer is on its circle, half of which is outside.
   func point(_ p: CGPoint?) {
     pointer = p; let kept = p.flatMap { p in pointed.flatMap { n in knobs.first { $0.node === n && hypot($0.at.x - p.x, $0.at.y - p.y) < 14 } } }
-    if kept == nil { pointed = p == nil ? nil : canvas.hovered }; showKnobs() }
+    let was = pointed; if kept == nil { pointed = p == nil ? nil : canvas.hovered }; if was !== pointed { seekKin(pointed) }; showKnobs() }
   func showKnobs() {
     let old = knobs.map(\.at); knobs = drag == nil ? findKnobs() : []; let hot = pointer.flatMap(knob(at:)), dots = CGMutablePath(), sign = CGMutablePath()
     for k in knobs { let on = hot.map { $0.node === k.node } ?? false, r: CGFloat = on ? 8 : 5; dots.addEllipse(in: CGRect(x: k.at.x - r, y: k.at.y - r, width: r * 2, height: r * 2))

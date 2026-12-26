@@ -85,7 +85,7 @@ final class Player: NSView {
   init(_ g: Engine, page p: Int, screen i: Int, starts s: [Start], inline small: Bool = false) throws {
     inline = small; engine = g; ground = g.scene.pages[p]; first = i; starts = s; var go: () -> Void = {}, next: () -> Void = {}, restart: () -> Void = {}, list: () -> Void = {}, whole: () -> Void = {}, pick: (Int) -> Void = { _ in }
     back = Button("", icon: "chevron.left", .ghost, help: "Back (←)") { go() }; forth = Button("", icon: "chevron.right", .ghost, help: "Forward (→)") { next() }; again = Button("", icon: "arrow.counterclockwise", .ghost, help: "Restart (R)") { restart() }; lister = Button("", icon: "sidebar.squares.leading", .ghost, help: "Show sidebar") { list() }; side = PlaySide(s) { pick($0) }; full = Button("", icon: "arrow.up.left.and.arrow.down.right", .ghost, help: "Full screen (F)") { whole() }
-    super.init(frame: .zero); go = { [weak self] in self?.previous() }; next = { [weak self] in self?.goOn() }; restart = { [weak self] in self?.restart() }; list = { [weak self] in self?.toggleSide() }; whole = { [weak self] in self?.fullScreen() }; pick = { [weak self] in self?.restart(at: $0) }
+    super.init(frame: .zero); go = { [weak self] in self?.previous() }; next = { [weak self] in self?.goOn() }; restart = { [weak self] in self?.startOver() }; list = { [weak self] in self?.toggleSide() }; whole = { [weak self] in self?.fullScreen() }; pick = { [weak self] in self?.restart(at: $0) }
     for v in [self, yard] { v.wantsLayer = true; v.themed { [weak self] in $0.layer?.backgroundColor = self?.around.cgColor } }; area.wantsLayer = true; area.themed { [weak self] in $0.layer?.backgroundColor = self?.glass.cgColor }; bar.fill(UI.panel); foot.fill(UI.panel); area.layer?.masksToBounds = true; yard.layer?.masksToBounds = true; area.layer?.cornerCurve = .continuous; shell.isHidden = true; yard.addSubview(shell); yard.addSubview(area)
     for v in [yard, side, bar, foot] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
     var more: Button!; more = Button("", icon: "slider.horizontal.3", .ghost, help: "Options") { [weak self] in guard let self else { return }
@@ -274,6 +274,11 @@ final class Player: NSView {
   /// From the first screen, as the design has it. The old one stays until the new one can be seen.
   /// Where it starts again from now on.
   func begin(at i: Int) { first = i }
+  /// Back to where the flow starts that this screen is in, or to the first frame on the canvas. The small window goes to the frame it is for.
+  /// https://help.figma.com/hc/en-us/articles/360040318013 (Restart)
+  func startOver() {
+    guard !inline, !starts.contains(where: { $0.screen == first }) else { restart(); return }; let e = engine, p = ground, from = first, l = starts.map(\.screen), d = design
+    e.aside { [weak self] in let i = e.scene.flowStart(p, around: from, l) { e.breathe() }; DispatchQueue.main.async { guard let self, self.window != nil, self.design == d else { return }; self.restart(at: i) } } }
   func restart(at i: Int? = nil) { hurry(); values = nil; queued.forEach { $0.invalidate() }; queued = []; motion.settle(); if let i { first = i; side.now = i }; past = []; ahead = []; seen = []; surround(Self.mixed(engine.sync { engine.scene.pages.firstIndex(of: ground).flatMap { engine.scene.playSetting($0).ground } })); go(first, remember: false, fresh: true) }
   func close() { dragging = nil; ending = nil; late = nil; motion.loose(); for s in ready { s.job?.stop() }; if plays { plays = false; engine.sync { engine.scene.modes.play(false) } }; gifs.stop(); (waits + queued).forEach { $0.invalidate() }; waits = []; queued = []; moving += 1; for s in ready { drop(s) }; removeFromSuperview(); onClose() }
 
@@ -398,7 +403,7 @@ final class Player: NSView {
       case .close: guard closeOver() else { continue }
       case .back: goBack()
       case .scroll: guard isUpToDate() else { return wait(i) }; guard let t = a.target else { continue }; let v = visit(l, here, places); guard reveal(t, a) else { continue }; if let v { visits.append(v) }
-      case .url(let u): guard let x = URL(string: u), ["http", "https", "mailto"].contains(x.scheme?.lowercased() ?? "") else { continue }; if Driver.hidden { story += "link \(u)\n" } else { NSWorkspace.shared.open(x) } }
+      case .url(let u): guard let x = URL(string: u), ["http", "https", "mailto"].contains(x.scheme?.lowercased() ?? "") else { continue }; story += "link \(u)\n"; DispatchQueue.main.async { if Prefs.mayLeave(to: x), !Driver.hidden { NSWorkspace.shared.open(x) } } }
       did = true
       if i + 1 < list.endIndex, moves(a) { let turn = moving, rest = list[(i + 1)...]
         queued.removeAll { !$0.isValid }; queued.append(Timer.scheduledTimer(withTimeInterval: min(a.time, 10), repeats: false) { [weak self] _ in
@@ -519,7 +524,7 @@ final class Player: NSView {
     case 125, 121: scroll(now, to: now.canvas.origin.y + now.canvas.visiblePage.height * (e.keyCode == 125 ? 0.15 : 0.85))
     case 126, 116: scroll(now, to: now.canvas.origin.y - now.canvas.visiblePage.height * (e.keyCode == 126 ? 0.15 : 0.85))
     // The letters are ours only by themselves, so that Cmd+Z is no Z.
-    default: guard e.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }; switch e.charactersIgnoringModifiers?.lowercased() { case "r": restart(); case "n": goOn(); case _ where inline: return false; case "f": fullScreen(); case "z": nextScale(); default: return false } }
+    default: guard e.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }; switch e.charactersIgnoringModifiers?.lowercased() { case "r": startOver(); case "n": goOn(); case _ where inline: return false; case "f": fullScreen(); case "z": nextScale(); default: return false } }
     return true }
   func inBar(_ c: NSView) -> Bool { c.isDescendant(of: bar) || c.isDescendant(of: side) || c.isDescendant(of: foot) || chrome.map(c.isDescendant) == true }
   /// Every key pressed in the window while a prototype plays comes here first: nothing may reach the design behind it.

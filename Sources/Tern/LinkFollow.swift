@@ -34,9 +34,7 @@ extension Editor {
     case .layer(let id): land(id)
     case .web(let t):
       guard let u = URL(string: t.contains(":") ? t : "https://" + t), ["http", "https", "mailto"].contains(u.scheme?.lowercased() ?? "") else { say(Refusal("“\(t.prefix(60))” isn't a web address")); return }
-      if !Prefs.leaves {
-        let a = NSAlert(); a.messageText = "You’re leaving Fugma"; a.informativeText = "This link opens in your browser:\n\(u.absoluteString.prefix(200))"; a.addButton(withTitle: "Open link"); a.addButton(withTitle: "Cancel")
-        guard a.ask() == .alertFirstButtonReturn else { return }; Prefs.leaves = true }
+      guard Prefs.mayLeave(to: u) else { return }
       if Driver.hidden { Driver.opened.append(u.absoluteString) } else { NSWorkspace.shared.open(u) } } }
   /// What an address someone gave comes to. A link to a layer of this file is kept as one, which works wherever the file goes. nil when it can't be used, and then that is said.
   func link(typed s: String) -> TextChange? {
@@ -47,6 +45,9 @@ extension Editor {
 
 extension Prefs {
   /// Links open without asking, once someone has said yes to it.
+  static func mayLeave(to u: URL) -> Bool {
+    if leaves { return true }; let a = NSAlert(); a.messageText = "You’re leaving Fugma"; a.informativeText = "This link opens in your browser:\n\(u.absoluteString.prefix(200))"; a.addButton(withTitle: "Open link"); a.addButton(withTitle: "Cancel")
+    guard a.ask() == .alertFirstButtonReturn else { return false }; leaves = true; return true }
   static var leaves: Bool { get { Share.store.bool(forKey: "leavesByLinks") } set { Share.store.set(newValue, forKey: "leavesByLinks") } }
 }
 

@@ -18,8 +18,10 @@ extension Scene {
   /// Puts them on layers, each with an id of its own. A layer can have most triggers only once: one with the same trigger gives way.
   public func paste(_ c: CopiedLinks, on l: [Node]) throws -> LinksChanged {
     guard !l.isEmpty else { throw Refusal(message: "Select a layer to paste the interaction on") }; var seats: [LinkSeat] = [], what: [CopiedLink] = [], left: [Refusal] = []
+    // The same one, copied from several layers, counts once.
+    var looks = Set<String>(); let once = c.all.filter { looks.insert($0.item.look).inserted }
     for n in l { var had = ownLinks(n), new: [Link.Event] = []
-      for o in c.all { let e = o.item.link.event
+      for o in once { let e = o.item.link.event
         guard !new.contains(where: { $0.clashes(e) }) else { left.append(Refusal(message: "A layer can have each trigger only once")); continue }; new.append(e)
         let k = had.firstIndex { $0.link.event.clashes(e) }; seats.append(LinkSeat(n, k.map { had[$0].id })); what.append(o); if let k { had.remove(at: k) } } }
     let here = c.scene === self, r = try changeLinks(seats) { i, _, _ in [.paste(what[i], here: here)] }; return LinksChanged(step: r.step, nodes: r.nodes, ids: r.ids, refused: left + r.refused) }

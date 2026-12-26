@@ -5,32 +5,43 @@ import FigCodec
 /// Nothing here runs, and nothing is read, while the panel is for editing or inspecting.
 final class LinkMode {
   /// `alike`: for each item what it has in common with those that match it in other frames, nil on a frame itself.
-  struct Row { weak var node: Node?; let items: [LinkItem], aims: [Int: Node], alike: [Int?] }
-  private static func row(_ n: Node, _ l: [LinkItem], _ s: Scene, _ page: Node) -> Row { let w = l.isEmpty ? nil : s.likeness(n); return Row(node: n, items: l, aims: aims(n, l, s, page), alike: l.map { i in w.map { "\($0) \(i.way)".hashValue } }) }
+  /// `below`: those of the items that come from its component.
+  struct Row { weak var node: Node?; let items: [LinkItem], aims: [Int: Node], alike: [Int?], below: Set<Data> }
+  private static func row(_ n: Node, _ l: [LinkItem], _ s: Scene, _ page: Node) -> Row { let w = l.isEmpty ? nil : s.likeness(n); return Row(node: n, items: l, aims: aims(n, l, s, page), alike: l.map { i in w.map { "\($0) \(i.way)".hashValue } }, below: !l.isEmpty && (n.insideInstance || n.p.type == "INSTANCE") ? Set(l.map(\.id)).subtracting(s.ownLinks(n).map(\.id)) : []) }
   unowned let editor: Editor; private(set) var on = false; let arrows: LinkArrows
   /// Links by the screen they are on.
   private var read: [ObjectIdentifier: (top: Node, rows: [Row])] = [:], reading: ObjectIdentifier?, stale = Set<ObjectIdentifier>(), turn = 0
   /// The links that were clicked, on the canvas or in the panel. The keys mean them and not their layers. See `LinkPicks.swift`.
-  var picks: [LinkPick] = [] { didSet { if picks != oldValue, SideWindow.current?.aside.key == Self.windowKey { SideWindow.current?.unused() } } }
+  var picks: [LinkPick] = [] { didSet { if picks != oldValue { typing = nil; if on, let g = editor.engine { seekPlace(g) } }; if picks != oldValue, SideWindow.current?.aside.key == Self.windowKey { SideWindow.current?.unused() } } }
   /// Those that match them in other frames, and at which state of the file they were looked for. See `LinkClip.swift`.
   var alike: (of: [LinkPick], stamp: Int, others: [LinkPick])?
   /// How the last link moved. The next one does the same. Those that scroll have their own.
   var last = Link.Action(kind: .go), lastScroll = Link.Action(kind: .scroll)
   /// Actions folded in the window, see `mark`.
   var folded = Set<Data>()
+  /// Frames that open over another one, each with the layers that do it, and for which state of the page that was looked up. See `LinkOverlays.swift`.
+  var overlays: [Int: [Int]] = [:], overlaysAt: OverlayNote?
+  /// The frame whose sign was clicked.
+  var signed: Int?
+  /// The step that becomes a link once an address is typed.
+  var typing: Int?
+  /// The layer that the settings of the page were opened beside.
+  private var settled: Int?
+  /// A flow was just made: its name is typed next.
+  private var naming = false
   /// For tests: milliseconds for one reading step, and to fill the panel.
   private(set) var steps: [Double] = [], filled = 0.0
   init(_ e: Editor) { editor = e; arrows = LinkArrows(e.canvas); arrows.mode = self }
 
   func set(_ v: Bool) {
     guard v != on else { return }; on = v; let c = editor.canvas
-    if v { arrows.frame = c.bounds; c.addSubview(arrows); c.arrows = arrows; arrows.place() } else { turn += 1; c.arrows = nil; arrows.removeFromSuperview(); read = [:]; reading = nil; stale = []; picks = []; keyWait = nil; folded = []; editor.asides = editor.asides.filter { !$0.key.hasPrefix("link ") }; if SideWindow.current?.aside.key.hasPrefix("link ") == true { editor.settle() } } }
+    if v { arrows.frame = c.bounds; c.addSubview(arrows); c.arrows = arrows; arrows.place() } else { turn += 1; c.arrows = nil; arrows.removeFromSuperview(); read = [:]; reading = nil; stale = []; picks = []; signed = nil; overlaysAt = nil; settled = nil; keyWait = nil; folded = []; editor.asides = editor.asides.filter { !$0.key.hasPrefix("link ") }; if SideWindow.current?.aside.key.hasPrefix("link ") == true { editor.settle() } } }
 
   /// Where all interactions were removed, see `recheck`.
   var swept: [Sweep] = []
   func reread() { forget(); arrows.place() }
   /// The page is left, and with it the screens that were read.
-  func forget() { turn += 1; read = [:]; reading = nil; stale = []; picks = [] }
+  func forget() { turn += 1; read = [:]; reading = nil; stale = []; picks = []; signed = nil; overlaysAt = nil }
 
   // MARK: Reading the links in view
   /// Screens of the page, also those in sections, without building anything.
@@ -102,10 +113,15 @@ final class LinkMode {
   func words(_ s: String) -> NSTextField { let t = label(s, 11); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 184; return t }
   func show() {
     let t0 = CACurrentMediaTime(); defer { filled = (CACurrentMediaTime() - t0) * 1000 }; editor.handover.clear(); keyWait = nil; editor.asides = [:]; defer { editor.settle(); if editor.wantsAside?.hasPrefix("link ") == true { editor.wantsAside = nil } }
-    guard let g = editor.engine else { return }; flows = g.sync { g.scene.flows(editor.pageIndex) }; defer { arrows.place() }
+    guard let g = editor.engine else { return }; flows = g.sync { g.scene.flows(editor.pageIndex) }; defer { seekPlace(g); arrows.place() }
     let l = editor.picked; guard let n = l.first else { page(g); return }; guard l.count == 1 else { _ = interactions(l, g); return }
     let (traits, closed) = g.sync { (g.scene.playTraits(n), g.scene.closed(n, text: false)) }
-    if closed == nil { start(n, traits) }; if interactions(l, g) { scrolls(n, traits) } }
+    if closed == nil { start(n, traits) }; if whole(n), overlays[n.index] != nil || signed == n.index { add(Group("Overlay", overlay(n, g))) }
+    if interactions(l, g) { scrolls(n, traits) }; settings(n, g) }
+  /// The device and the background are settings of the page. They are there without letting go of the layer too. https://help.figma.com/hc/en-us/articles/360039832014
+  private func settings(_ n: Node, _ g: Engine) {
+    guard settled == n.index else { settled = nil; add(Group("Prototype settings", [], accessory: Button("", icon: "plus", .ghost, help: "Show prototype settings") { [weak self] in self?.settled = n.index; self?.refill() })); return }
+    add(device.group(g)); add(ground.group(g)) }
   /// The links inside the screen that is selected, as a list. Asked for in Actions.
   func listInside() {
     guard let g = editor.engine, let n = editor.canvas.selected.map(top) else { return }; let l = rows(on: n).flatMap { r in r.items.map { (r, $0) } }
@@ -117,9 +133,11 @@ final class LinkMode {
     add(device.group(g)); add(ground.group(g))
     add(Group("Flows", s.isEmpty ? [words("Select a frame and add a flow starting point. Drag the round handle beside a layer to another frame to connect them.")] : s.map(editor.flowLine))) }
 
-  static let whens: [(String, Link.Event)] = [("On click", .click), ("On drag", .drag), ("While hovering", .hover), ("While pressing", .press), ("Key", .key), ("Mouse enter", .enter), ("Mouse leave", .leave), ("Mouse down", .down), ("Mouse up", .up), ("After delay", .wait)]
-  static func place(_ e: Link.Event) -> Int { whens.firstIndex { $0.1 == e } ?? (e == .mouseIn ? 5 : 6) }
-  static func when(_ l: Link) -> String { l.event == .key ? "Key " + keyName(l) : l.event == .wait ? "After \(Field.text(l.wait * 1000))ms" : l.event == .hit ? "When video hits \(Field.text(l.wait))s" : l.event == .ended ? "When video ends" : whens[place(l.event)].0 }
+  static let whens: [(String, Link.Event)] = [("On click", .click), ("On drag", .drag), ("While hovering", .hover), ("While pressing", .press), ("Key/Gamepad", .key), ("Mouse enter", .enter), ("Mouse leave", .leave), ("Mouse down", .down), ("Mouse up", .up), ("After delay", .wait)]
+  /// Those of interactions made before 16 November 2023, which only these still have. https://help.figma.com/hc/en-us/articles/360040035834
+  static let older: [(String, Link.Event)] = [("Mouse move inside", .mouseIn), ("Mouse move outside", .mouseOut)]
+  static func place(_ e: Link.Event) -> Int { (whens + older).firstIndex { $0.1 == e } ?? 0 }
+  static func when(_ l: Link) -> String { l.event == .key ? "Key " + keyName(l) : l.event == .wait ? "After \(Field.text(l.wait * 1000))ms" : l.event == .hit ? "When video hits \(Field.text(l.wait))s" : l.event == .ended ? "When video ends" : (whens + older)[place(l.event)].0 }
   static func icon(_ i: LinkItem) -> String { if i.link.lost == .gone, case .nowhere? = i.lead { return "exclamationmark.triangle" }; guard case .does(let a)? = i.lead else { return "arrow.right" }; switch a.kind { case .set, .mode, .when: return "arrow.right"; case .go: return "arrow.right"; case .over, .swap: return "square.on.square"; case .state: return "diamond"; case .scroll: return "arrow.down"; case .back: return "chevron.left"; case .close: return "xmark"; case .url: return "link" } }
   func goal(_ i: LinkItem, _ g: Engine) -> String {
     guard let s = i.lead else { return "Nowhere" }; if case .other(let w) = s { return w }; return goal(s, i, g) }
@@ -129,23 +147,27 @@ final class LinkMode {
   /// "Size=Small, State=Hover" as "Small, Hover".
   static func short(_ s: String) -> String { let p = s.split(separator: ","); return p.allSatisfy { $0.contains("=") } && !p.isEmpty ? p.map { $0.split(separator: "=", maxSplits: 1).last!.trimmingCharacters(in: .whitespaces) }.joined(separator: ", ") : s }
 
-  func with(_ a: Link.Action, _ k: Link.Kind, _ t: Int?) -> Link.Action { var b = a; b.kind = k; b.target = t; b.offset = nil; if b.move == "SCROLL_ANIMATE" { b.move = "INSTANT_TRANSITION" }; return b }
+  func with(_ a: Link.Action, _ k: Link.Kind, _ t: Int?) -> Link.Action { var b = a; b.kind = k; b.target = t; b.offset = nil; if case .over = k, PlayMotion.smart.contains(b.move) { b.move = "DISSOLVE" }; if b.move == "SCROLL_ANIMATE" { b.move = "INSTANT_TRANSITION" }; return b }
   /// The nearest other screens first.
   func screens(_ n: Node, _ g: Engine, own: Bool = false) -> [Int] { let t = top(n), f = t.pageFrame; return tops().filter { (own || $0 !== t) && !isSet($0) }.sorted { hypot($0.pageFrame.midX - f.midX, $0.pageFrame.midY - f.midY) < hypot($1.pageFrame.midX - f.midX, $1.pageFrame.midY - f.midY) }.map(\.index) }
 
   var keyWait: KeyWait? { didSet { oldValue?.end() } }
 
   // MARK: Frames
-  func apply(_ n: Node, _ c: PlayChange) { editor.act { g in (try g.scene.changePlay(n, c), [n]) }; editor.fill(editor.canvas.selected) }
+  /// A setting of another frame, such as the overlay that a connection opens, leaves alone what is selected and the connections that are chosen.
+  func apply(_ n: Node, _ c: PlayChange) {
+    let mine = editor.picked.contains { $0 === n }, had = picks; editor.act { g in (try g.scene.changePlay(n, c), mine ? [n] : nil) }; if !mine { picks = had; old([n]) }; editor.fill(editor.canvas.selected) }
   private func whole(_ n: Node) -> Bool { n === top(n) && !n.insideInstance && !isSet(n) }
   private func start(_ n: Node, _ t: PlayTraits) {
     guard whole(n), n.p.type != "SYMBOL" || n.parent?.p.type != "FRAME" else { return }
-    if let s = t.start { let f = Field("", numeric: false, help: "Name of this flow"); f.value = s; f.commit = { [weak self] v in self?.apply(n, .start(v)) }
+    if let s = t.start { let f = Field("", numeric: false, help: "Name of this flow"); f.value = s; f.commit = { [weak self] v in self?.apply(n, .start(v)) }; if naming { naming = false; Self.type(in: f) }
       let link = Button("", icon: "link", .ghost, help: "Copy link") { [weak self] in self?.editor.copyFlow(n.index) }, less = Button("", icon: "minus", .ghost, help: "Remove flow starting point") { [weak self] in self?.apply(n, .start(nil)) }; link.setAccessibilityLabel("Copy link to “\(s)”")
       let both = NSStackView(views: [link, less]); both.spacing = 0; let g = Group("Flow starting point", [f], accessory: both); _ = NearGroup(g, [link]); add(g)
-    } else { add(Group("Flow starting point", [], accessory: Button("", icon: "plus", .ghost, help: "Add flow starting point") { [weak self] in guard let self else { return }; guard let g = editor.engine else { return }; apply(n, .start(g.sync { g.scene.nextFlow(self.editor.pageIndex) })) })) } }
+    } else { add(Group("Flow starting point", [], accessory: Button("", icon: "plus", .ghost, help: "Add flow starting point") { [weak self] in guard let self else { return }; guard let g = editor.engine else { return }; naming = true; apply(n, .start(g.sync { g.scene.nextFlow(self.editor.pageIndex) })) })) } }
+  /// The keyboard goes to this field as soon as it is in the window, with all of it selected.
+  static func type(in f: Field) { DispatchQueue.main.async { [weak f] in guard let f, let w = f.window, let t = f.subviews.compactMap({ $0 as? NSTextField }).first(where: \.isEditable) else { return }; w.makeFirstResponder(t); t.currentEditor()?.selectAll(nil) } }
   private func scrolls(_ n: Node, _ t: PlayTraits) {
-    let boxes = ["FRAME", "SYMBOL", "INSTANCE"], frames = boxes.contains(n.p.type ?? "") && !n.isGroup; var rows: [NSView] = []; func row(_ s: String, _ v: NSView) -> NSView { let w = label(s, 11); w.setAccessibilityElement(false); return Group.pair(w, v) }
+    let boxes = ["FRAME", "SYMBOL", "INSTANCE"], frames = boxes.contains(n.p.type ?? "") && !n.isGroup; var rows: [NSView] = []; func row(_ s: String, _ v: NSView) -> NSView { let w = label(s, 11); w.setAccessibilityElement(false); w.widthAnchor.constraint(equalToConstant: 56).isActive = true; let b = NSStackView(views: [w, v]); b.spacing = 8; v.setContentHuggingPriority(.init(1), for: .horizontal); return b }
     if !whole(n), let up = n.parent, boxes.contains(up.p.type ?? ""), !up.isGroup {
       // What auto layout places can't be fixed, unless it is one of those that ignore auto layout.
       let l = [("Scroll with parent", 0), ("Fixed", 1), ("Sticky", 2)].filter { $0.1 != 1 || t.stays == 1 || !up.arranges || n.p.absolute == true }, d = Dropdown(help: "Position while the frame around it scrolls")

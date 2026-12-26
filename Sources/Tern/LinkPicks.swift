@@ -23,9 +23,9 @@ extension LinkMode {
   /// Takes one more, or lets go of it.
   func toggle(_ p: LinkPick) { choose(picks.contains(p) ? picks.filter { $0 != p } : picks + [p]) }
   /// They stay chosen while the same layers are selected.
-  func follow(_ l: [Node]) { guard !picks.isEmpty else { return }; let mine = nodes(picks); if mine.count != l.count || !mine.allSatisfy({ n in l.contains { $0 === n } }) { picks = [] } }
+  func follow(_ l: [Node]) { if signed != nil, l.count != 1 || l[0].index != signed { signed = nil }; guard !picks.isEmpty else { return }; let mine = nodes(picks); if mine.count != l.count || !mine.allSatisfy({ n in l.contains { $0 === n } }) { picks = [] } }
   /// A press on the canvas beside every connection means layers again.
-  func letGo() { guard !picks.isEmpty else { return }; picks = []; arrows.place(); refill() }
+  func letGo() { if signed != nil { signed = nil; arrows.place() }; guard !picks.isEmpty else { return }; picks = []; arrows.place(); refill() }
 
   // MARK: Changing
   /// Runs a change of one link, or a new one, as one undo step and shows it at once.
@@ -42,14 +42,14 @@ extension LinkMode {
   /// Says that some of several stayed as they were, and why.
   private func stayed(_ l: [Refusal], _ new: Bool) { guard let r = l.first else { return }; editor.say(Refusal((new ? "\(l.count == 1 ? "1 layer" : "\(l.count) layers") got no interaction: " : "\(l.count == 1 ? "1 interaction" : "\(l.count) interactions") stayed: ") + r.message.prefix(1).lowercased() + r.message.dropFirst())) }
   /// The delete key, while links are what was clicked last.
-  func removeChosen() -> Bool { guard on, !picks.isEmpty, editor.browser.player == nil else { return false }; let l = picks; change(l) { _, _ in [.remove] }; return true }
+  func removeChosen() -> Bool { if on, let s = signed, editor.browser.player == nil { remove(overlay: s); return true }; guard on, !picks.isEmpty, editor.browser.player == nil else { return false }; let l = picks; change(l) { _, _ in [.remove] }; return true }
 
   /// How a new action moves: like the last one of its kind.
   func styled(_ kind: Link.Kind, _ to: Int) -> Link.Action {
     var a = Link.Action(kind: kind, target: to)
     switch kind { case .state: a.move = "SMART_ANIMATE"; a.time = 0.3; a.bezier = Pace.curves["OUT_CUBIC"]!; if PlayMotion.smart.contains(last.move) { a.time = last.time; a.curve = last.curve; a.bezier = last.bezier }
     case .scroll: a.move = lastScroll.move; a.time = lastScroll.time; a.curve = lastScroll.curve; a.bezier = lastScroll.bezier
-    default: a.move = last.move; a.time = last.time; a.curve = last.curve; a.bezier = last.bezier }
+    default: a.move = last.move; if case .over = kind, PlayMotion.smart.contains(a.move) { a.move = "DISSOLVE" }; a.time = last.time; a.curve = last.curve; a.bezier = last.bezier }
     return a }
   func remember(_ a: Link.Action) { switch a.kind { case .scroll: lastScroll = a; case .go, .over, .swap, .state: if a.move != "SCROLL_ANIMATE" { last = a }; default: break } }
 
@@ -96,13 +96,16 @@ extension LinkMode {
     // What is gone isn't chosen any more, such as after undo.
     picks.removeAll { p in !all.contains { $0.members.contains(p) } }
     let plus = Button("", icon: "plus", .ghost, help: "Add interaction") { [weak self] in self?.offer(l) }; plus.isEnabled = open; var from: NSView?
-    var rows: [NSView] = all.prefix(40).map { b in
+    // Those of the variant an instance shows are listed apart.
+    let its = l.count == 1 ? g.sync { g.scene.variantItems(l[0]) } : []
+    func line(_ b: Bunch) -> NSView {
       let some = l.count > 1 ? nodes(b.members).count : 1, row = LinkRow(Self.when(b.item.link), goal(b.item, g), icon: Self.icon(b.item), note: some < l.count ? "On \(some) of \(l.count) layers" : nil); guard open else { return row }; row.members = b.members
       if from == nil, b.members.contains(where: picks.contains) { from = row }
       row.run = { [weak self, weak row] in if let row { self?.press(b.members, row) } }
       return Group.row(row, Button("", icon: "minus", .ghost, help: "Remove interaction") { [weak self] in self?.change(b.members) { _, _ in [.remove] } }) }
+    let shown = all.prefix(40), theirs = shown.filter { its.contains($0.item.id) }; var rows: [NSView] = shown.filter { !its.contains($0.item.id) }.map(line)
     if all.count > 40 { rows.append(words("And \(all.count - 40) more")) }; if !open, let c = closed.first ?? nil { rows.append(words(c)) }
-    add(Group("Interactions", rows, accessory: plus)); if let from { editor.offer(window(from)) }; light(); seekAlike(); DispatchQueue.main.async { [weak self] in self?.light() }; return open }     // again once the window is open
+    let more = theirs.map(line); add(Group("Interactions", rows, accessory: plus)); if !more.isEmpty { add(Group("Variant interactions", more)) }; if let from { editor.offer(window(from)) }; light(); seekAlike(); DispatchQueue.main.async { [weak self] in self?.light() }; return open }     // again once the window is open
   /// While their settings are open, the rows of everything that is chosen show it.
   func light() {
     let open = SideWindow.current?.aside.key == Self.windowKey; func look(_ v: NSView) { for k in v.subviews { if let r = k as? LinkRow { r.glows = open && r.members.contains(where: picks.contains) } else { look(k) } } }; look(editor.handover.panel) }

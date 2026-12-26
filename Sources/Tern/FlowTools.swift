@@ -8,6 +8,11 @@ extension Editor {
   func copyFlow(_ screen: Int) {
     guard let g = engine, let u = url, let l = LayerLink(file: u.standardizedFileURL.path, layer: g.sync { g.scene.guid(of: screen) }, plays: true).url else { NSSound.beep(); return }
     Share.copy(l.absoluteString); if let r = root { Toast.show("Copied a link that works on this Mac", .done, in: r) } }
+  /// Whether a flow can start at this frame, and none does. https://help.figma.com/hc/en-us/articles/360040314193
+  func canStart(_ n: Node) -> Bool { guard let g = engine, ["CANVAS", "SECTION"].contains(n.parent?.p.type ?? "") else { return false }; return g.sync { g.scene.playable(n.index) && g.scene.playTraits(n).start == nil } }
+  @objc func addStart() { guard let n = canvas.selected, canStart(n) else { say(Refusal("Select a frame on the page first")); return }; act { g in (try g.scene.changePlay(n, .start(g.scene.nextFlow(self.pageIndex))), [n]) } }
+  /// Stays in place while the frame around it scrolls. The list of layers says so. https://help.figma.com/hc/en-us/articles/360039818734
+  func stays(_ n: Node) -> Bool { guard let g = engine, let p = n.parent, p.p.type != "CANVAS", p.p.type != "SECTION" else { return false }; return g.sync { g.scene.staysFixed(n) } }
   /// Plays from a frame that a link leads to, as soon as its page is there.
   func play(from id: GUID, tries: Int = 100) {
     guard let g = engine else { return }; let way = g.sync { g.scene.position(id).flatMap { i in g.scene.climb(i).map { (i, $0.page) } } }; guard let (i, page) = way else { return }

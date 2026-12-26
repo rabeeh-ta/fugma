@@ -39,7 +39,7 @@ final class Handover: NSObject {
   }
   func choose(_ i: Int) {
     if i != mode { editor.putDown(for: i) }; defer { editor.showLooking() }
-    mode = i; Share.store.set(i == 1, forKey: "inspecting"); let e = editor; e.modes.closeList()
+    mode = i; Share.store.set(i == 1, forKey: "inspecting"); let e = editor; e.modes.closeList(); if i == 2, e.scaler.on { e.tool() }     // connections are made with the move tool
     e.texting?.finish(); if i != 1 { panel.isHidden = true; clear() }; e.canvas.inspecting = i == 1; e.fill(e.canvas.selected); e.statusTags.place(); (panel.enclosingScrollView?.documentView)?.scroll(.zero)
   }
   @objc func toggle() { guard editor.ready else { return }; choose(inspecting ? 0 : 1) }

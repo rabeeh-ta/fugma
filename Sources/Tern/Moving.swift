@@ -39,15 +39,15 @@ final class Moving {
   /// Pictures would be copied on the main thread when they are first shown. This does it beforehand, for all but small ones.
   static func sheet(_ i: CGImage) -> AnyObject { if i.width * i.height > 10_000, let s = TileSurface.make(i) { return s }; return i }
   static func ready(_ m: Motion?) -> Motion? { guard var m else { return nil }; for i in m.pictures where m.ready[ObjectIdentifier(i)] == nil { m.ready[ObjectIdentifier(i)] = sheet(i) }; return m }
-  func move(_ l: CALayer, _ key: String, _ a: Any, _ b: Any) { l.setValue(b, forKeyPath: key); guard pace.time > 0.01 else { return }; l.add(pace.animation(key, a, b), forKey: key) }
+  func move(_ l: CALayer, _ key: String, _ a: Any, _ b: Any) { l.setValue(b, forKeyPath: key); guard pace.time > 0.01 else { return }; let k = pace.animation(key, a, b); k.isRemovedOnCompletion = false; l.add(k, forKey: key) }     // the cover goes as a whole, once the canvas shows the same
   private func size(_ l: CALayer, _ a: CGSize, _ b: CGSize) {
     l.bounds = CGRect(origin: .zero, size: b); l.position = CGPoint(x: b.width / 2, y: b.height / 2); guard abs(a.width - b.width) + abs(a.height - b.height) > 0.01 else { return }
     move(l, "bounds.size", a, b); move(l, "position", CGPoint(x: a.width / 2, y: a.height / 2), l.position) }
   private func round(_ l: CALayer, _ a: CGFloat, _ b: CGFloat) { l.cornerRadius = b; if abs(a - b) > 0.01 { move(l, "cornerRadius", a, b) } }
   /// `span` from 0 to 1 is the part of the time in which it happens.
   private func dim(_ l: CALayer, _ a: Float, _ b: Float, _ span: (Double, Double) = (0, 1)) {
-    l.opacity = b; guard abs(a - b) > 0.001, pace.time > 0.01 else { return }; let k = CABasicAnimation(keyPath: "opacity"); k.fromValue = a; k.toValue = b; k.duration = pace.time * (span.1 - span.0); k.beginTime = 0; k.fillMode = .both
-    k.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut); if span.0 > 0 { let g = CAAnimationGroup(); k.beginTime = pace.time * span.0; g.animations = [k]; g.duration = pace.time; l.add(g, forKey: "dim") } else { l.add(k, forKey: "dim") } }
+    l.opacity = b; guard abs(a - b) > 0.001, pace.time > 0.01 else { return }; let k = CABasicAnimation(keyPath: "opacity"); k.fromValue = a; k.toValue = b; k.duration = pace.time * (span.1 - span.0); k.beginTime = 0; k.fillMode = .both; k.isRemovedOnCompletion = false
+    k.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut); if span.0 > 0 { let g = CAAnimationGroup(); k.beginTime = pace.time * span.0; g.animations = [k]; g.duration = pace.time; g.isRemovedOnCompletion = false; g.fillMode = .both; l.add(g, forKey: "dim") } else { l.add(k, forKey: "dim") } }
 
   private func make(_ q: Piece) -> CALayer {
     let part = Part(), h = part.holder; parts[q.key] = part; let was = before?.parts[q.key], live = was?.holder.presentation()
@@ -85,7 +85,7 @@ final class Moving {
   func finish() { ended = true }
   /// How many layers move by themselves, and where they are at this moment. For tests.
   var count: Int { parts.count }
-  var places: String { parts.sorted { $0.key < $1.key }.map { let h = $0.value.holder, p = (h.presentation() ?? h).position; let a = h.animation(forKey: "position") as? CABasicAnimation; return "\(Int(p.x.rounded())),\(Int(p.y.rounded()))" + (a == nil ? " still" : "") }.joined(separator: " ") + " at \(Int(layer.timeOffset * 1000)) ms, \(layer.superlayer?.sublayers?.firstIndex { $0 === layer } ?? -1) of \(layer.superlayer?.sublayers?.count ?? 0)" }
+  var places: String { parts.sorted { $0.key < $1.key }.map { let h = $0.value.holder, p = (h.presentation() ?? h).position; let a = h.animation(forKey: "position") as? CABasicAnimation; return "\(Int(p.x.rounded())),\(Int(p.y.rounded()))" + (a.map { String(format: " from %.2f", $0.beginTime) } ?? " still") }.joined(separator: " ") + " at \(Int(layer.timeOffset * 1000)) ms, \(layer.superlayer?.sublayers?.firstIndex { $0 === layer } ?? -1) of \(layer.superlayer?.sublayers?.count ?? 0)" }
   /// Holds everything at one moment, so it can be looked at. For tests.
   func freeze(_ t: Double) { layer.speed = 0; layer.timeOffset = 0; CATransaction.flush(); layer.timeOffset = t }
 }
