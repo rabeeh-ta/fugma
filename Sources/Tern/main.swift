@@ -145,7 +145,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   private(set) lazy var dock = ToolDock(self)
   private(set) lazy var vectorBar = VectorBar(self)
   private(set) lazy var fileHead = FileHead(self)
-  var unsaved = false { didSet { revision += 1; browser.editedChanged(); if !told { safety.changed(self) }; Comparison.current?.edited(); extras.changed(); fonts.changed(); weigher.changed(); alike() } }
+  var unsaved = false { didSet { revision += 1; browser.preview?.edited(); browser.editedChanged(); if !told { safety.changed(self) }; Comparison.current?.edited(); extras.changed(); fonts.changed(); weigher.changed(); alike() } }
   var exported = false { didSet { alike() } }
   /// What it says now comes from the same file in another tab.
   var told = false
@@ -177,12 +177,13 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     super.init(); Desk.add(self); undo.editor = self
     window.title = appName; window.titlebarAppearsTransparent = true; window.titleVisibility = .hidden; smallest(); window.delegate = self; window.isReleasedWhenClosed = false; window.center()
     if Share.store === UserDefaults.standard { if Desk.editors.count == 1 { window.setFrameAutosaveName("Main") } }     // the size and place of last time, but not from tests
-    canvas.onSelect = { [weak self] n in self?.follow(n); self?.canvas.readable.chosen() }
+    canvas.onSelect = { [weak self] n in self?.browser.preview?.chosen(n); self?.follow(n); self?.canvas.readable.chosen() }
     wireSelection()
     canvas.onMove = { [weak self] in self?.browser.resting.moved() }; canvas.onView = { [weak self] in self?.showStatus(); self?.nameTyping.follow(); self?.canvas.subviews.forEach { $0.needsDisplay = true } }
     // Shortcuts work wherever the focus is, except while typing. Lists and buttons keep the keys they use themselves.
     NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] raw in
       guard let self, Desk.front === self else { return raw }; if let p = self.browser.player, raw.window === self.window { return p.takes(raw) ? nil : raw }
+      if let v = self.browser.preview, raw.window === self.window, v.hasKeys, v.takes(raw) { return nil }
       if SketchOpening.takes(raw) { return nil }
       if self.sizeKey(raw) { return nil }; guard let e = raw.window === self.window ? self.heard(raw) : raw else { return nil }
       if self.ready, e.window === self.window, let l = self.focusBoard.view, let r = self.window.firstResponder, !(r is NSText), !(r is TextEditing) { return l.takes(e) ? nil : e }
@@ -260,7 +261,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     canvas.onText = { [weak self] n, p in guard let self else { return false }; return multi.isOn && manyTexts != nil ? editTexts(from: n, at: p) : editText(n, at: p) }; multi.wire()
     _ = statusTags; readyBoard.install(in: file, pages: pages, layers: layerHead)
     canvas.takeFiles(); canvas.onTool = { [weak self] in self?.tool(hand: $0) }
-    dock.attach(root, over: canvas); vectorBar.attach(root, over: dock); slimHead.attach(root, over: canvas); canvas.onEscape = { [weak self] in guard let self else { return false }; let side = SideWindow.current; if closeFloat() { side?.light(); return true }; if !pages.chosen.isEmpty { pages.chosen = []; return true }; if work.rows != nil { highlight(nil); return true }; if pagePanel?.guides.on == true { pagePanel?.guides.close(); return true }; return false }; canvas.onPress = { [weak self] in self?.highlight(nil); self?.pages.chosen = [] }; canvas.covered = { [weak self] in self?.dock.covers($0) == true || self?.vectorBar.covers($0) == true || self?.cropping?.bar.covers($0) == true || self?.slimHead.covers($0) == true }
+    dock.attach(root, over: canvas); vectorBar.attach(root, over: dock); slimHead.attach(root, over: canvas); canvas.onEscape = { [weak self] in guard let self else { return false }; let side = SideWindow.current; if closeFloat() { side?.light(); return true }; if !pages.chosen.isEmpty { pages.chosen = []; return true }; if work.rows != nil { highlight(nil); return true }; if pagePanel?.guides.on == true { pagePanel?.guides.close(); return true }; return false }; canvas.onPress = { [weak self] in self?.highlight(nil); self?.pages.chosen = [] }; canvas.covered = { [weak self] in self?.dock.covers($0) == true || self?.vectorBar.covers($0) == true || self?.cropping?.bar.covers($0) == true || self?.slimHead.covers($0) == true || self?.browser.preview?.covers($0) == true }
     browser.install([dock, left, side, e1, e2] + grips(root, left, side)); browser.show(root); root.layoutSubtreeIfNeeded(); ready = true; tool(hand: false); fill(nil)
   }
   func rule() -> NSView { let v = edge(); v.heightAnchor.constraint(equalToConstant: 18).isActive = true; return v }

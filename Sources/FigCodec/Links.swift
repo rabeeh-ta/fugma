@@ -106,6 +106,15 @@ extension Scene {
   private func lost(_ a: [String: Data]) throws -> Link.Lost? {
     guard try word("ConnectionType", a["connectionType"]) == "INTERNAL_NODE", try word("NavigationType", a["navigationType"]) != "SWAP_STATE" else { return nil }
     return a["transitionNodeID"] == nil ? .unset : .gone }
+  /// The other screens that anything on this one leads to. Reads the records only, builds nothing.
+  func goals(of i: Int) -> Set<Int> {
+    var out = Set<Int>(), seen = Set<Int>(), todo = [i]
+    func add(_ d: Data?) { guard d != nil else { return }; for r in (try? list(d)) ?? [] where !gone(r) { for a in (try? link(r.f))?.every ?? [] { switch a.kind { case .go, .over, .swap: if let t = a.target, case let s = screen(of: t), s != i { out.insert(s) }; default: break } } } }
+    while let k = todo.popLast() { guard seen.insert(k).inserted, let f = try? own(k) else { continue }; add(f["prototypeInteractions"])
+      if kind(k) == "INSTANCE" { for e in (try? overrides(f)) ?? [] { if let g = try? fields("NodeChange", e.data) { add(g["prototypeInteractions"]) } }
+        if let s = (try? load(k)).flatMap({ $0.swapped ?? $0.symbol }).flatMap({ byGUID[$0] }) { todo.append(s) } }
+      todo += inside(k) }
+    return out }
   /// Whether anything on a screen leads to another one. Reads the records only, builds nothing.
   public func leadsOn(_ i: Int) -> Bool {
     var seen = Set<Int>(), todo = [i]

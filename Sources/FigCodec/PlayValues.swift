@@ -75,7 +75,8 @@ extension Stage {
   /// This one was changed while another was made from it, or nobody needs that any more.
   struct Outdated: Error {}
   /// The same, but the new one isn't on show yet: `take` does that. `rest` is asked often, so that the work can go on beside the window: it gives up the document for a moment, and says whether to go on.
-  public func remade(_ v: PlayValues?, room r: CGSize?, rest: (() -> Bool)? = nil) throws -> Remade {
+  /// `fresh`: the design was changed. Then everything is drawn and its links are read again, and only the layers in `keep` get an heir: the others aren't even built until something draws them.
+  public func remade(_ v: PlayValues?, room r: CGSize?, fresh anew: Bool = false, keep: [Node] = [], rest: (() -> Bool)? = nil) throws -> Remade {
     let then = changes; func on() throws { if let rest, !rest() || changes != then { throw Outdated() } }
     let new = try Stage(after: self, v, r, rest: rest); try on(); var out = Remade(stage: new)
     /// The names that lead to each copy in another state and to each scrolled frame, by the frame they are in.
@@ -84,6 +85,10 @@ extension Stage {
     for (k, steps, to) in states { try on(); let top = k == 0 ? new.screen : new.over[k - 1].node, f = PlayMemory.find(steps, top); guard f.whole, let now = new.state(f.node), scene.setOf(now) == scene.setOf(to) else { continue }; let s = new.fitting(f.node, to); if s != now { _ = try? new.show(f.node, s) } }
     for (k, steps, at) in slid { let f = PlayMemory.find(steps, k == 0 ? new.screen : new.over[k - 1].node); if f.whole { _ = new.scroll(f.node, to: at) } }
     new.hold(like: self)
+    if anew {
+      for (a, b) in Swift.zip(tops, [new.screen] + new.over.map(\.node)) { out.heirs[ObjectIdentifier(a)] = b }
+      for n in keep + sticky.values.compactMap(\.node.node) { try on(); guard out.heirs[ObjectIdentifier(n)] == nil, let (k, steps) = way(n) else { continue }; let f = PlayMemory.find(steps, k == 0 ? new.screen : new.over[k - 1].node); if f.whole { out.heirs[ObjectIdentifier(n)] = f.node } }
+      new.learned([], like: self, out.heirs); return out }
     var fresh: [Node] = []
     func pair(_ a: Node, _ b: Node, _ seen: Bool) throws {
       try on(); out.heirs[ObjectIdentifier(a)] = b; new.inherit(a, b, from: self); let was = a.p.visible != false, now = b.p.visible != false, here = seen && was && now

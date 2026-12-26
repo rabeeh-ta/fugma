@@ -84,6 +84,8 @@ final class PlayVoice {
     let l = stops; guard !l.isEmpty else { return false }; let i = there.flatMap { n in l.firstIndex { $0.node === n } }, k = i.map { back ? $0 - 1 : $0 + 1 } ?? (back ? l.count - 1 : 0)
     guard l.indices.contains(k) else { focus = nil; follow(); return false }; go(l[k]); return true }
   fileprivate func go(_ e: Element) { guard let n = e.node else { return }; focus = player.mark(n); player.reveal(n); follow(); NSAccessibility.post(element: e, notification: .focusedUIElementChanged) }
+  /// Tab went elsewhere.
+  func leave() { focus = nil; follow() }
   /// Return or the space bar on what Tab stands on.
   func press() -> Bool { guard on, let n = there else { return false }; player.use(n); return true }
   var focused: Element? { there.flatMap { n in known[ObjectIdentifier(n)] } }
@@ -100,6 +102,9 @@ extension Player {
   func pass(from v: NSView?, back: Bool) {
     guard let w = window else { return }; let l = w.stops().compactMap { $0 as? Control }.filter(inBar), i = v.flatMap { v in l.firstIndex { $0 === v } }
     if v === skip, back { w.makeFirstResponder(touch); return }
+    // The small window is one of many places: its bar, the prototype, and on to what comes after it.
+    if inline { switch (i, back) { case (nil, true): if let b = l.last { w.makeFirstResponder(b) }; case (nil, false): voice.leave(); w.walk(1, from: l.last)
+        case (let i?, true): if i > 0 { w.makeFirstResponder(l[i - 1]) } else { w.walk(-1, from: l[0]) }; case (let i?, false): w.makeFirstResponder(i + 1 < l.count ? l[i + 1] : touch); if i + 1 == l.count, voice.on { _ = voice.tab(back: false) } }; return }
     let k = i.map { back ? $0 - 1 : $0 + 1 } ?? (back ? l.count - 1 : 0); if l.indices.contains(k) { w.makeFirstResponder(l[k]); return }
     w.makeFirstResponder(touch); if voice.on { _ = voice.tab(back: back) } }
   /// Tab from the prototype: first to "Skip to content", which only shows then, as in Figma.

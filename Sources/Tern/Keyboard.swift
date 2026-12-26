@@ -36,7 +36,7 @@ extension NSWindow {
       guard !v.isHidden else { return }; if usable(v) { out.append(v); if !(v is Canvas) { return } }
       // The focus view lies over the canvas and the panel beside it.
       let over = v.subviews.last { $0 is FocusView }
-      if v is Canvas { return }; for k in (v as? NSStackView)?.arrangedSubviews ?? v.subviews where over == nil || k === over || !over!.frame.contains(k.frame) { go(k) } }
+      if v is Canvas || (v as? Player)?.inline == true { return }; for k in (v as? NSStackView)?.arrangedSubviews ?? v.subviews where over == nil || k === over || !over!.frame.contains(k.frame) { go(k) } }
     if let c = contentView { go(c) }; return out }
   /// Tab out of a text field. What was typed may make the panel anew, so the same field is looked up again by its name and the step counted from there.
   func leave(_ f: NSTextField, _ d: Int) {

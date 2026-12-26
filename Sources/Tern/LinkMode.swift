@@ -57,7 +57,7 @@ final class LinkMode {
     var out: [Int: Node] = [:]; for i in l { for case .does(let a) in i.steps { guard let t = a.target else { continue }
       switch a.kind { case .state: if s.drawn(n, to: t) { out[t] = place(t, s, page) }; case .scroll: out[t] = place(t, s, page); default: break } } }; return out }
   private static func place(_ i: Int, _ s: Scene, _ page: Node) -> Node? { var way = [i], k = i; while way.count < 200, let p = s.parent(k), p != page.index { way.insert(p, at: 0); k = p }; var n = page; for w in way { guard n.loaded, let c = n.children.first(where: { $0.index == w }) else { return nil }; n = c }; return n }
-  func play(from s: Int) { editor.browser.start(playing: s) }
+  func play(from s: Int) { editor.browser.preview(from: s) }
   /// Where the flows of the page start, for the labels beside their frames.
   private(set) var flows: [Start] = []
   var rows: [Row] { near.flatMap { read[ObjectIdentifier($0)]?.rows ?? [] } }

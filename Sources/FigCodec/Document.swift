@@ -51,7 +51,9 @@ public final class FigDocument {
   public private(set) var nodes = Spans(), blobs = Spans()
   var columns = Columns()
   /// Replacement bytes for edited nodes, keyed by node index.
-  public var edits: [Int: Data] = [:]
+  public var edits: [Int: Data] = [:] { didSet { turn &+= 1 } }
+  /// Goes up with every change, whoever makes it.
+  public private(set) var turn = 0
   var nodeSection = 0..<0, blobSection = 0..<0
   /// Who is inside whom is worked out while the rest is still being read.
   private var ahead: TreeAhead?

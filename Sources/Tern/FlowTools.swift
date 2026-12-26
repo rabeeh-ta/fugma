@@ -15,8 +15,8 @@ extension Editor {
     browser.start(playing: i) }
   /// The end of a flow's line in the list of them.
   func flowLine(_ f: Start) -> NSView {
-    let l = [Button("", icon: "scope", .ghost, help: "Select frame") { [weak self] in _ = self?.seek(f.screen) }, Button("", icon: "link", .ghost, help: "Copy link") { [weak self] in self?.copyFlow(f.screen) }, Button("", icon: "play", .ghost, help: "Play “\(f.name)”") { [weak self] in self?.browser.start(playing: f.screen) }]
-    for (b, w) in zip(l, ["Select frame of", "Copy link to", "Play"]) { b.setAccessibilityLabel("\(w) “\(f.name)”") }
+    let l = [Button("", icon: "scope", .ghost, help: "Select frame") { [weak self] in _ = self?.seek(f.screen) }, Button("", icon: "link", .ghost, help: "Copy link") { [weak self] in self?.copyFlow(f.screen) }, Button("", icon: "play", .ghost, help: "Preview") { [weak self] in self?.browser.preview(from: f.screen) }]
+    for (b, w) in zip(l, ["Select frame of", "Copy link to", "Preview"]) { b.setAccessibilityLabel("\(w) “\(f.name)”") }
     return NearRow(FlowRow(f.name) { [weak self] in _ = self?.seek(f.screen) }, l) }
 }
 

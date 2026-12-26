@@ -41,7 +41,7 @@ final class Browser: NSObject {
   var closed: [URL] { get { Desk.closed } set { Desk.closed = newValue } }
   private var sides: [NSView] = [], pressure: DispatchSourceMemoryPressure?
   let library = LibraryView(), mode = Segmented([.init("Layers"), .init("Components"), .init("Styles")], index: 0, help: "What the panel lists"); private var layerViews: [NSView] = []
-  weak var player: Player?; private(set) lazy var resting = Resting(self)
+  weak var player: Player?, preview: Preview?; private(set) lazy var resting = Resting(self)
   var panelsHidden = false, slim = false, showing: Showing?; let caption = Caption()
   /// Tests keep the window as it is instead of taking over the screen.
   static var windowed = false
@@ -144,13 +144,13 @@ final class Browser: NSObject {
   }
   func activate(_ i: Int) {
     guard sessions.indices.contains(i), sessions[i] !== session else { return }
-    let s = sessions[i], was = session, two = split(s), inner = two?.guestIn == true; player?.close(); stash(); session = s; before = was; halve(); if let k = groups.firstIndex(where: { $0.id == s.group }), groups[k].folded { groups[k].folded = false }; resume(s); two?.guestIn = inner; showTabs(); tidy(); settle()
+    let s = sessions[i], was = session, two = split(s), inner = two?.guestIn == true; player?.close(); preview?.close(); stash(); session = s; before = was; halve(); if let k = groups.firstIndex(where: { $0.id == s.group }), groups[k].folded { groups[k].folded = false }; resume(s); two?.guestIn = inner; showTabs(); tidy(); settle()
   }
   /// After another tab came to the front: the keys go to the half of it that was used last.
   private func settle() { let h = editor.half; guard editor.host == nil, let f = Desk.front, f !== h, f.window === h.window else { return }; Desk.came(h); if h.ready { h.window.makeFirstResponder(h.front) } }
   /// Moves the live state of the active file out of the editor.
   private func stash() {
-    player?.close(); guard let s = session else { return }; Later.now("list", of: editor); Later.now("reopen", of: editor); Later.cancel("jump"); Later.cancel("reveal", of: editor); stopPresenting(); Popup.current?.close(); Tooltip.hide(); editor.window.makeFirstResponder(nil); Dropper.current?.stop(nil); editor.leaveCrop(); editor.endTrial(); remember()
+    player?.close(); preview?.close(); guard let s = session else { return }; Later.now("list", of: editor); Later.now("reopen", of: editor); Later.cancel("jump"); Later.cancel("reveal", of: editor); stopPresenting(); Popup.current?.close(); Tooltip.hide(); editor.window.makeFirstResponder(nil); Dropper.current?.stop(nil); editor.leaveCrop(); editor.endTrial(); remember()
     if let f = editor.focusBoard.leave() { s.focus = f }
     let c = editor.canvas; s.lastSeen = Date(); s.engine = editor.engine
     listed = c.page; if s.engine != nil { s.page = c.page; s.pageIndex = editor.pageIndex; s.pageMark = c.page?.index; s.turn = s.file.turn; s.selected = c.selection; if c.page != nil { s.origin = c.origin; s.zoom = c.zoom } }
@@ -374,7 +374,7 @@ final class Browser: NSObject {
   /// Keys that browse. Runs before the editor's own.
   func key(_ e: NSEvent) -> Bool {
     if showing != nil { return presentKey(e) }; if editor.modes.key(e) { return true }
-    if e.keyCode == 49, e.modifierFlags.intersection([.command, .option, .control, .shift]) == .shift { play(); return true }
+    if e.keyCode == 49, e.modifierFlags.intersection([.command, .option, .control, .shift]) == .shift { previewPrototype(); return true }
     let f = e.modifierFlags.intersection([.command, .option, .control, .shift]), c = e.charactersIgnoringModifiers ?? ""
     switch e.keyCode {
     case 121 where f.isEmpty: nextPage(); return true
@@ -399,7 +399,7 @@ final class Browser: NSObject {
     case #selector(tabToWindow): return session != nil && tabs > 1
     case #selector(separateTabs): return editor.top.browser.split != nil
     case #selector(splitTab): let b = editor.top.browser; return b.split == nil && b.session != nil && b.session?.problem == nil
-    case #selector(searchFile), #selector(goTo), #selector(lookFile), #selector(lookAssets), #selector(lookStyles), #selector(togglePanels), #selector(toggleSlim), #selector(play), #selector(present), #selector(nextScreen), #selector(previousScreen), #selector(nextPage), #selector(previousPage): return editor.ready || player != nil
+    case #selector(searchFile), #selector(goTo), #selector(lookFile), #selector(lookAssets), #selector(lookStyles), #selector(togglePanels), #selector(toggleSlim), #selector(play), #selector(previewPrototype), #selector(present), #selector(nextScreen), #selector(previousScreen), #selector(nextPage), #selector(previousPage): return editor.ready || player != nil
     default: return true } }
   func menus(_ bar: NSMenu) {
     func item(_ m: NSMenu, _ t: String, _ a: Selector, _ k: String = "", _ f: NSEvent.ModifierFlags = .command, at: Int? = nil) { let i = NSMenuItem(title: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = f; i.target = self; if let at { m.insertItem(i, at: at) } else { m.addItem(i) } }
@@ -407,7 +407,7 @@ final class Browser: NSObject {
     let file = bar.items.first { $0.submenu?.title == "File" }?.submenu, edit = bar.items.first { $0.submenu?.title == "Edit" }?.submenu, view = bar.items.first { $0.submenu?.title == "View" }?.submenu
     if let m = file { m.addItem(.separator()); item(m, "Close Tab", #selector(closeTab), "w"); item(m, "Reopen Closed Tab", #selector(reopenTab), "t", [.command, .shift]) }
     if let m = edit { m.addItem(.separator()); item(m, "Find…", #selector(searchFile), "f") }
-    if let m = view { let i = NSMenuItem(title: "Inspect", action: #selector(Handover.toggle), keyEquivalent: "i"); i.keyEquivalentModifierMask = [.command, .option]; i.target = editor.handover; m.insertItem(i, at: 0); m.insertItem(.separator(), at: 0); item(m, "Play Prototype", #selector(play), at: 0); editor.modes.menus(m); item(m, "Show Full Screen", #selector(present), "\r", [.command, .option], at: 1); item(m, "Minimize UI", #selector(toggleSlim), "\\", [.command, .shift], at: 0); item(m, "Show/Hide UI", #selector(togglePanels), "\\", at: 0) }
+    if let m = view { let i = NSMenuItem(title: "Inspect", action: #selector(Handover.toggle), keyEquivalent: "i"); i.keyEquivalentModifierMask = [.command, .option]; i.target = editor.handover; m.insertItem(i, at: 0); m.insertItem(.separator(), at: 0); item(m, "Preview", #selector(previewPrototype), at: 0); item(m, "Present", #selector(play), "\r", [.command, .option], at: 1); editor.modes.menus(m); item(m, "Show Full Screen", #selector(present), at: 2); item(m, "Minimize UI", #selector(toggleSlim), "\\", [.command, .shift], at: 0); item(m, "Show/Hide UI", #selector(togglePanels), "\\", at: 0) }
     let go = NSMenu(title: "Go"); item(go, "Go to Page or Screen…", #selector(goTo), "p"); go.addItem(.separator())
     // Plain keys are handled on the canvas, so they stay free for typing. Here they are only shown in the shortcut sheet.
     item(go, "Next frame", #selector(nextScreen)); item(go, "Previous frame", #selector(previousScreen)); item(go, "Next page", #selector(nextPage)); item(go, "Previous page", #selector(previousPage)); go.addItem(.separator())

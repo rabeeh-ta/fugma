@@ -30,15 +30,15 @@ final class DeviceView: NSView {
 enum DeviceScale: CaseIterable { case fit, fill, actual
   var name: String { switch self { case .fit: return "Fit device on screen"; case .fill: return "Zoom device to fill screen"; case .actual: return "Show device at 100%" } }
   /// `z` is the device with its body, `b` the room for it. Only the first keeps a little distance from the edges.
-  func zoom(_ z: CGSize, in b: CGSize) -> CGFloat { let k = min(b.width / z.width, b.height / z.height); switch self { case .fit: return max(min(1, (b.width - 48) / z.width, (b.height - 48) / z.height), 0.05); case .fill: return max(k, 0.05); case .actual: return 1 } }
+  func zoom(_ z: CGSize, in b: CGSize, air: CGFloat = 48) -> CGFloat { let k = min(b.width / z.width, b.height / z.height); switch self { case .fit: return max(min(1, (b.width - air) / z.width, (b.height - air) / z.height), 0.05); case .fill: return max(k, 0.05); case .actual: return 1 } }
 }
 extension Player {
   /// Puts the screens where they belong: over all there is, or on the glass of a device.
   func place() {
     let b = yard.bounds; guard b.width > 10 else { return }; shell.isHidden = device == nil || !framed; guard let d = device else { area.frame = b; area.layer?.cornerRadius = 0; return }
-    let rim = framed ? d.rim : 0, z = CGSize(width: d.size.width + 2 * rim, height: d.size.height + 2 * rim), k = deviceScale.zoom(z, in: b.size), at = CGPoint(x: ((b.width - z.width * k) / 2).rounded(), y: max((b.height - z.height * k) / 2, 0).rounded())
+    let rim = framed ? d.rim : 0, z = CGSize(width: d.size.width + 2 * rim, height: d.size.height + 2 * rim), k = deviceScale.zoom(z, in: b.size, air: inline ? 2 * Preview.air : 48), at = CGPoint(x: ((b.width - z.width * k) / 2).rounded(), y: max((b.height - z.height * k) / 2, 0).rounded())
     deviceZoom = k; shell.device = d; shell.frame = CGRect(x: at.x, y: at.y, width: z.width * k, height: z.height * k); area.frame = CGRect(x: at.x + rim * k, y: at.y + rim * k, width: d.size.width * k, height: d.size.height * k); area.layer?.cornerRadius = framed ? d.round * k : 0 }
-  private func change(_ f: () -> Void) { f(); motion.settle(); dim(); place(); refit() }
+  func change(_ f: () -> Void) { f(); motion.settle(); dim(); place(); refit() }
   func pick(device s: DeviceScale) { if s != deviceScale { change { deviceScale = s } } }
   /// The options for a page with a device: what its contents do, how large it is, and whether its body shows.
   func deviceOptions(_ key: (String) -> String) -> [MenuEntry] {

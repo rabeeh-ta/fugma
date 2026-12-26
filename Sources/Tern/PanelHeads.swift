@@ -66,7 +66,7 @@ extension Editor {
     let line = NSView(); line.fill(UI.line); line.heightAnchor.constraint(equalToConstant: 1).isActive = true
     let all = NSStackView(views: [top, handover.head, line]); all.orientation = .vertical; all.alignment = .leading; all.spacing = 0; for v in all.arrangedSubviews { v.widthAnchor.constraint(equalTo: all.widthAnchor).isActive = true }; return all }
   func playButton() -> SplitButton {
-    SplitButton("", icon: "play", help: "Play the prototype (⇧Space)", entries: { [weak self] in [MenuEntry("Play Prototype", shortcut: "⇧Space") { self?.browser.play() }, MenuEntry("Show Full Screen", shortcut: "⌥⌘↩") { self?.browser.present() }] }) { [weak self] in self?.browser.play() } }
+    SplitButton("", icon: "play", help: "Present (⌥⌘↩)", more: "Prototype view", entries: { [weak self] in [MenuEntry("Present", shortcut: "⌥⌘↩") { self?.browser.play() }, MenuEntry("Preview", shortcut: "⇧Space", checked: self?.browser.preview != nil) { self?.browser.previewPrototype() }] }) { [weak self] in self?.browser.play() } }
 }
 
 /// What is left of the panels while the interface is minimized: the main menu, the name of the file and the way back, and at the right the zoom, Play and the main button.

@@ -136,8 +136,10 @@ final class SplitButton: Control {
   var entries: () -> [MenuEntry]
   private var zone: Zone? { didSet { needsDisplay = true } }; private var open = false { didSet { needsDisplay = true } }
   private let more: CGFloat = 16, font2 = UI.font(11, .medium), help: String?
-  init(_ title: String, icon: String? = nil, _ style: Button.Style = .secondary, help: String? = nil, entries: @escaping () -> [MenuEntry], run: @escaping () -> Void) {
-    self.title = title; self.icon = icon; self.style = style; self.run = run; self.entries = entries; self.help = help; super.init(frame: .zero)
+  /// What the menu is called.
+  private let about: String
+  init(_ title: String, icon: String? = nil, _ style: Button.Style = .secondary, help: String? = nil, more m: String = "More options", entries: @escaping () -> [MenuEntry], run: @escaping () -> Void) {
+    self.title = title; self.icon = icon; self.style = style; self.run = run; self.entries = entries; self.help = help; about = m; super.init(frame: .zero)
     toolTip = help; setAccessibilityElement(true); setAccessibilityRole(.menuButton); setAccessibilityLabel(title.isEmpty ? help : title); setContentHuggingPriority(.defaultHigh, for: .horizontal)
   }
   required init?(coder: NSCoder) { nil }
@@ -161,7 +163,7 @@ final class SplitButton: Control {
   }
   private func zone(_ e: NSEvent) -> Zone { moreRect.contains(convert(e.locationInWindow, from: nil)) ? .more : .main }
   override func mouseEntered(with e: NSEvent) { hovering = isEnabled; mouseMoved(with: e) }
-  override func mouseMoved(with e: NSEvent) { guard isEnabled else { return }; let z = zone(e); if z != zone { zone = z; Tooltip.schedule(z == .main ? help : "More options", for: z == .main ? mainRect : moreRect, in: self) } }
+  override func mouseMoved(with e: NSEvent) { guard isEnabled else { return }; let z = zone(e); if z != zone { zone = z; Tooltip.schedule(z == .main ? help : about, for: z == .main ? mainRect : moreRect, in: self) } }
   override func mouseExited(with e: NSEvent) { zone = nil; super.mouseExited(with: e) }
   private func show() { guard isEnabled else { return }; open = true; openMenu = MenuList.show(entries(), from: bounds, in: self) { [weak self] in self?.open = false; self?.zone = nil } }
   override func mouseDown(with e: NSEvent) {

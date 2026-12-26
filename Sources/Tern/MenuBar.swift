@@ -5,7 +5,7 @@ import FigCodec
 enum MenuBar {
   /// Keys the menu bar can't take, since they would write characters while typing. Shown beside the words elsewhere.
   static let keys = ["Delete": "⌫", "Select none": "Esc", "Bring to front": "]", "Send to back": "[", "Add auto layout": "⇧A", "Suggest auto layout": "⌃⇧A", "Flip horizontal": "⇧H", "Flip vertical": "⇧V", "Swap fill and stroke": "⇧X", "Remove fill": "⌥/", "Remove stroke": "⇧/", "Pick color": "I", "Zoom to fit": "⇧1", "Zoom to selection": "⇧2",
-    "Next frame": "N", "Previous frame": "⇧N", "Next page": "Pg↓", "Previous page": "Pg↑", "Collapse layers": "⌥L", "Show outlines": Helpers.outlineKeys, "Pixel grid": "⇧'", "Show pixel preview": "⌃P", "Rulers": "⇧R", "Layout guides": "⇧G", "Play Prototype": "⇧Space", "Tidy up": "⌃⌥T", "Distribute horizontal spacing": "⌃⌥H", "Distribute vertical spacing": "⌃⌥V", "Union": "⌥⇧U", "Subtract": "⌥⇧S", "Intersect": "⌥⇧I", "Exclude": "⌥⇧E",
+    "Next frame": "N", "Previous frame": "⇧N", "Next page": "Pg↓", "Previous page": "Pg↑", "Collapse layers": "⌥L", "Show outlines": Helpers.outlineKeys, "Pixel grid": "⇧'", "Show pixel preview": "⌃P", "Rulers": "⇧R", "Layout guides": "⇧G", "Preview": "⇧Space", "Tidy up": "⌃⌥T", "Distribute horizontal spacing": "⌃⌥H", "Distribute vertical spacing": "⌃⌥V", "Union": "⌥⇧U", "Subtract": "⌥⇧S", "Intersect": "⌥⇧I", "Exclude": "⌥⇧E",
     "Align left": "⌥A", "Align horizontal centers": "⌥H", "Align right": "⌥D", "Align top": "⌥W", "Align vertical centers": "⌥V", "Align bottom": "⌥S", "Edit object": "↩"]
   /// Where what the plan doesn't name goes.
   private static let homes = ["Component": "Object", "Shape": "Object", "Go": "View", "Page": "File"]
