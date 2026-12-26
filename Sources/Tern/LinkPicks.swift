@@ -40,7 +40,7 @@ extension LinkMode {
     if !new { picks = had } else if on { picks = zip(r.nodes, r.ids).compactMap { n, i in i.map { LinkPick(node: n, id: $0) } }; if open, !picks.isEmpty { editor.wantsAside = Self.windowKey } }
     again(nodes); editor.fill(editor.canvas.selected); stayed(r.refused, new) }
   /// Says that some of several stayed as they were, and why.
-  private func stayed(_ l: [Refusal], _ new: Bool) { guard let r = l.first else { return }; editor.say(Refusal((new ? "\(l.count == 1 ? "1 layer" : "\(l.count) layers") got no interaction: " : "\(l.count == 1 ? "1 interaction" : "\(l.count) interactions") stayed: ") + r.message.prefix(1).lowercased() + r.message.dropFirst())) }
+  private func stayed(_ l: [Refusal], _ new: Bool) { guard let r = l.first else { return }; editor.say(Refusal((new ? "\(l.count == 1 ? "1 interaction wasn’t" : "\(l.count) interactions weren’t") added: " : "\(l.count == 1 ? "1 interaction" : "\(l.count) interactions") stayed: ") + r.message.prefix(1).lowercased() + r.message.dropFirst())) }
   /// The delete key, while links are what was clicked last.
   func removeChosen() -> Bool { if on, let s = signed, editor.browser.player == nil { remove(overlay: s); return true }; guard on, !picks.isEmpty, editor.browser.player == nil else { return false }; let l = picks; change(l) { _, _ in [.remove] }; return true }
 

@@ -33,7 +33,7 @@ extension Editor {
         let few = first.compactMap { i -> MenuEntry? in if let c = l.first(where: { $0.node == i }) { return one(c) }; let name = g.sync { g.scene.title(i) }; return MenuEntry(name) { [weak self] in self?.put(i, into: n) } }
         then(MenuList.show(few.isEmpty ? l.map(one) : [.header("Preferred")] + few + [.header("All components")] + l.map(one), from: r, in: b, search: true) { then(nil) }) } }
   /// The slot stays selected, so that more can follow.
-  private func put(_ c: Int, into n: Node) { act(on: n.children) { g in (try g.scene.placeCopy(of: c, in: n, at: .zero).0, [n]) } }
+  private func put(_ c: Int, into n: Node) { act(on: n.children) { g in (try g.scene.fillSlot(n, with: c).0, [n]) } }
 
   // MARK: On main components
   func slotSheet(_ n: Node, _ p: MainProperty) -> [NSView] {

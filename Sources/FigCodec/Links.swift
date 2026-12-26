@@ -131,7 +131,7 @@ extension Scene {
       switch try word("NavigationType", a["navigationType"]) ?? "NAVIGATE" { case "OVERLAY": kind = .over; case "SWAP": kind = .swap; case "SWAP_STATE": kind = .state; case "SCROLL_TO": kind = .scroll; default: kind = .go }
     case "BACK": kind = .back
     case "CLOSE": kind = .close
-    case "URL": guard let u = try a["connectionURL"].map({ try read($0) { try $0.string() } }), !u.isEmpty else { return nil }; kind = .url(u)
+    case "URL": kind = .url(try a["connectionURL"].map { try read($0) { try $0.string() } } ?? "")
     default: return nil }
     var x = Link.Action(kind: kind, target: to); x.move = try word("TransitionType", a["transitionType"]) ?? x.move; x.time = try number(a["transitionDuration"]); x.curve = try word("EasingType", a["easingType"]) ?? x.curve
     x.bezier = try a["easingFunction"].map { try read($0) { try $0.list { try $0.float() } } } ?? []; x.offset = try a["overlayRelativePosition"].map { try read($0) { try $0.point() } }

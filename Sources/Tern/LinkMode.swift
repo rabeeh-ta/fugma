@@ -29,6 +29,8 @@ final class LinkMode {
   private var settled: Int?
   /// A flow was just made: its name is typed next.
   private var naming = false
+  /// A flow made from a menu: its name is typed at once, as after the plus in the panel.
+  func nameNext() { naming = on }
   /// For tests: milliseconds for one reading step, and to fill the panel.
   private(set) var steps: [Double] = [], filled = 0.0
   init(_ e: Editor) { editor = e; arrows = LinkArrows(e.canvas); arrows.mode = self }
@@ -143,7 +145,7 @@ final class LinkMode {
     guard let s = i.lead else { return "Nowhere" }; if case .other(let w) = s { return w }; return goal(s, i, g) }
   func goal(_ s: LinkItem.Step, _ i: LinkItem, _ g: Engine) -> String {
     switch s { case .nowhere: return i.link.lost == .gone ? "Not in this file" : "Nowhere"; case .other: return ""
-    case .does(let a): switch a.kind { case .back: return "Back"; case .close: return "Close"; case .url(let u): return u; case .set, .mode, .when: return ""; case .state: return a.target.map { Self.short(g.scene.title($0)) } ?? ""; default: return a.target.map { g.scene.title($0) } ?? "" } } }
+    case .does(let a): switch a.kind { case .back: return "Back"; case .close: return "Close"; case .url(let u): return u.isEmpty ? "No address yet" : u; case .set, .mode, .when: return ""; case .state: return a.target.map { Self.short(g.scene.title($0)) } ?? ""; default: return a.target.map { g.scene.title($0) } ?? "" } } }
   /// "Size=Small, State=Hover" as "Small, Hover".
   static func short(_ s: String) -> String { let p = s.split(separator: ","); return p.allSatisfy { $0.contains("=") } && !p.isEmpty ? p.map { $0.split(separator: "=", maxSplits: 1).last!.trimmingCharacters(in: .whitespaces) }.joined(separator: ", ") : s }
 

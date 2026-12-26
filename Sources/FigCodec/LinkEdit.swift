@@ -124,8 +124,7 @@ extension Scene {
   private func version() throws -> Data? { (try? fieldID("PrototypeInteraction", "stateManagementVersion")) == nil ? nil : signed(1) }
   private func fits(_ n: Node, _ a: Link.Action) throws {
     switch a.kind {
-    case .url(let u): guard !u.trimmingCharacters(in: .whitespaces).isEmpty else { throw Refusal(message: "Type a web address first") }
-    case .back, .close: break
+    case .url, .back, .close: break     // the address may still be missing
     case .set, .mode, .when: throw Refusal(message: "Fugma can't write this action yet")
     case .state: guard let t = a.target, statesNear(n).contains(t) else { throw Refusal(message: "Choose one of the states of this component") }
     case .scroll: guard let t = a.target, t != n.index else { throw Refusal(message: "Choose a layer to scroll to") }

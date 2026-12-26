@@ -136,7 +136,7 @@ final class Inspector {
     if l.count == 1, n.p.type == "INSTANCE" { put("scope", "Go to main component") { e.goToMain() } }
     else if loose, l.count == 1, n.p.type == "SYMBOL" || set { put("plus.square.on.square", "Add variant") { e.addVariant() } }
     else if loose, l.count == 1 { put("tern.layer.component", "Create component (⌥⌘K)") { e.makeComponent() } }
-    else if loose, e.canvas.lead.isEmpty { menu("tern.layer.component", "Create component") { [MenuEntry("Create component", shortcut: "⌥⌘K") { e.makeComponent() }, MenuEntry("Create multiple components") { e.makeComponents() }, MenuEntry("Create component set") { e.combineVariants() }] } }
+    else if loose, e.canvas.lead.isEmpty, !l.allSatisfy({ $0.p.type == "SYMBOL" }) { menu("tern.layer.component", "Create component") { [MenuEntry("Create component", shortcut: "⌥⌘K") { e.makeComponent() }, MenuEntry("Create multiple components") { e.makeComponents() }, MenuEntry("Create component set") { e.combineVariants() }] } }
     // A set has so many buttons that this one stays among the other actions, or its name would be cut off.
     if l.count == 1, !set { put("link", "Copy link to selection (⌘L)") { e.copyLink() } }
     if l.allSatisfy({ $0.isLoose && e.hasPoints($0) }) { put("pencil.and.outline", "Edit object (Return)") { e.editPicked() } }

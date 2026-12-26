@@ -32,7 +32,7 @@ public enum MenuPlan {
     "Copy", "Paste here", "Paste to replace", .more("Copy/Paste as", [.more("Copy as code", ["CSS", "iOS", "Android"]), "Copy as SVG", "Copy as PNG", "Copy link to selection", "", "Copy properties", "Paste properties"]), "",
     "Select layer", "Move to page", "", "Bring to front", "Send to back", "",
     "Group selection", "Frame selection", "Wrap in new section", "Ungroup", "Rename", "Rename layers", "Flatten", "Outline stroke", "Split vector", .more("Create brush", ["Stretch brush", "Scatter brush"]), "Use as mask", "Remove mask", "",
-    "Add auto layout", "Remove auto layout", .more("More layout options", ["Suggest auto layout", "Remove all auto layout"]), "Create component", "Add starting point", "Wrap in new slot", "Convert to slot", "Delete contents", "Reset slot", "Detach instance", "Reset all changes", "Swap instance", .more("Main component", ["Go to main component", "Restore main component", "Push changes to main component", "Add variant"]), "Return to instance", "Check designs", "",
+    "Add auto layout", "Remove auto layout", .more("More layout options", ["Suggest auto layout", "Remove all auto layout"]), "Create component", "Combine as variants", "Add starting point", "Wrap in new slot", "Convert to slot", "Delete contents", "Reset slot", "Detach instance", "Reset all changes", "Swap instance", .more("Main component", ["Go to main component", "Restore main component", "Push changes to main component", "Add variant"]), "Return to instance", "Check designs", "",
     "Show/Hide", "Lock/Unlock", "", "Flip horizontal", "Flip vertical"]
 
   /// The menus of the app. What only this app has comes last in the menu it fits.

@@ -11,7 +11,7 @@ extension Editor {
     let s = Set(l.map { Int((($0.p.smoothing ?? 0) * 100).rounded()) }), smooth = amount(icon: "tern.corner", s.count == 1 ? CGFloat(s.first!) : nil, 0...100, "Corner smoothing. 60 is what iPhone uses", suffix: "%", sum: .smoothing) { .look(.smoothing($0 / 100)) }
     let f = [("arrow.up.left", "Top left corner radius"), ("arrow.up.right", "Top right corner radius"), ("arrow.down.right", "Bottom right corner radius"), ("arrow.down.left", "Bottom left corner radius")].enumerated().map { i, k in
       amount(icon: k.0, shared(l, i, radii), 0...1e5, k.1, sum: .corner(i)) { v in .look(.corners((0..<4).map { $0 == i ? v : nil })) } }
-    for (k, x) in f.enumerated() { x.codes = Bound.corner[k] }
+    for (k, x) in f.enumerated() { x.codes = Bound.corner[k] }; wire(f, l)
     let bar = SmoothBar(s.count == 1 ? CGFloat(s.first!) / 100 : nil, { [weak self] v in self?.hands.attempt(l) { g in try g.scene.change(l.map { ($0, [.look(.smoothing(v))]) }) } }) { [weak self] v in self?.change { _ in [.look(.smoothing(v))] } }
     return [Group.pair(f[0], f[1]), Group.pair(f[3], f[2]), SideLine(), Setting("Corner smoothing", smooth, wide: 72), bar] }
 

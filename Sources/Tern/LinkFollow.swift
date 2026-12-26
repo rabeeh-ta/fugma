@@ -44,10 +44,10 @@ extension Editor {
 }
 
 extension Prefs {
-  /// Links open without asking, once someone has said yes to it.
+  /// Links open without asking, once someone has ticked the box for it.
   static func mayLeave(to u: URL) -> Bool {
-    if leaves { return true }; let a = NSAlert(); a.messageText = "You’re leaving Fugma"; a.informativeText = "This link opens in your browser:\n\(u.absoluteString.prefix(200))"; a.addButton(withTitle: "Open link"); a.addButton(withTitle: "Cancel")
-    guard a.ask() == .alertFirstButtonReturn else { return false }; leaves = true; return true }
+    if leaves { return true }; let a = NSAlert(); a.messageText = "You’re leaving Fugma"; a.informativeText = "This link opens in your browser:\n\(u.absoluteString.prefix(200))"; a.addButton(withTitle: "Open link"); a.addButton(withTitle: "Cancel"); a.showsSuppressionButton = true; a.suppressionButton?.title = "Don’t ask again"     // https://help.figma.com/hc/en-us/articles/360040035874
+    guard a.ask() == .alertFirstButtonReturn else { return false }; if a.suppressionButton?.state == .on { leaves = true }; return true }
   static var leaves: Bool { get { Share.store.bool(forKey: "leavesByLinks") } set { Share.store.set(newValue, forKey: "leavesByLinks") } }
 }
 

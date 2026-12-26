@@ -47,6 +47,9 @@ extension Scene {
   /// The layers of a page built again for the modes in force now. For tests; the window does it a little at a time, see `Relook`.
   public func rebuild(_ page: Node) throws { modes.check(); page.children = try page.children.map { try layer($0.index) }; for n in page.children { modes.settle(n) } }
   /// Puts a copy of component `c` with its middle at a point of the page. A set gives its first variant.
+  /// An instance in the top left corner of a slot. Where the slot has auto layout, that places it.
+  public func fillSlot(_ n: Node, with c: Int) throws -> (Step, Node) {
+    let main = kind(c) == "FRAME" ? standard(of: c) ?? c : c, z = (try? load(main))?.size ?? .zero; return try placeCopy(of: c, in: n, at: CGPoint(x: z.width / 2, y: z.height / 2).applying(n.toPage)) }
   public func placeCopy(of c: Int, in parent: Node, at middle: CGPoint) throws -> (Step, Node) {
     var main = c; if kind(c) == "FRAME" { guard let first = standard(of: c) else { throw Refusal(message: "This set has no variants") }; main = first }
     guard kind(main) == "SYMBOL", !isGone(main) else { throw Refusal(message: "This component isn't there any more") }

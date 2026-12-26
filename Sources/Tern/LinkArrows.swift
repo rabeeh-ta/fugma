@@ -47,11 +47,11 @@ final class LinkArrows: NSView {
     let picks = m.picks + boxed, moving: [LinkMode.End] = { if let d = drag, d.moved, case .ends(let l) = d.what { return l }; return [] }()
     // Of those that match, only the first in view is there, until it or its layer is chosen.
     let rows = m.rows; var first: [Int: ObjectIdentifier] = [:], at: [Int: CGFloat] = [:], loud = Set<Int>()     // two lists: an optional that holds both comes out wrong in quick builds
-    // A deleted layer has nothing around it any more. Its frame is read again a moment later.
-    for r in rows { guard let n = r.node, n.parent != nil, r.alike.contains(where: { $0 != nil }) else { continue }; let f = frame(n), id = ObjectIdentifier(n), far = f.minX + f.minY + (f.intersects(v) ? 0 : 1e7)
-      for (i, k) in zip(r.items, r.alike) { guard let k else { continue }; if far < at[k] ?? .infinity { at[k] = far; first[k] = id }; if picks.isEmpty ? mine.contains(id) : picks.contains(where: { $0.id == i.id && $0.node === n }) { loud.insert(k) } } }
     // What an instance has from its component is there once it is selected, or something in it. https://help.figma.com/hc/en-us/articles/4404380377367
     func isNear(_ n: Node) -> Bool { canvas.selection.contains { s in s === n || s.p.type == "INSTANCE" && n.isInside(s) || n.p.type == "INSTANCE" && s.isInside(n) } }
+    // A deleted layer has nothing around it any more. Its frame is read again a moment later.
+    for r in rows { guard let n = r.node, n.parent != nil, r.alike.contains(where: { $0 != nil }) else { continue }; let f = frame(n), id = ObjectIdentifier(n), far = f.minX + f.minY + (f.intersects(v) ? 0 : 1e7)
+      for (i, k) in zip(r.items, r.alike) { guard let k else { continue }; if far < at[k] ?? .infinity { at[k] = far; first[k] = id }; if picks.isEmpty ? mine.contains(id) || r.below.contains(i.id) && isNear(n) : picks.contains(where: { $0.id == i.id && $0.node === n }) { loud.insert(k) } } }
     for r in rows { guard let n = r.node, n.parent != nil else { continue }; let f = frame(n), own = mine.contains(ObjectIdentifier(n)), near = r.below.isEmpty || isNear(n); guard f.width >= 1 || own else { continue }
       for (i, k) in zip(r.items, r.alike) { guard out.count < 700 else { break }; if !near, r.below.contains(i.id), !picks.contains(where: { $0.id == i.id && $0.node === n }) { continue }; if let k, !loud.contains(k), first[k] != ObjectIdentifier(n) { continue }
         // One arrow to every place that its actions lead to, whichever comes first.

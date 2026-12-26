@@ -319,6 +319,8 @@ extension Editor {
     panel { [self] in
       clearPanel(); showStyles(l)
       sharedPanel(l)
+      // "In the right sidebar, click Combine as variants": https://help.figma.com/hc/en-us/articles/360056440594
+      if canvas.lead.isEmpty, l.allSatisfy({ n in n.p.type == "SYMBOL" && n.isLoose && n.parent.map { p in !g.sync { g.scene.isVariantSet(p) } } != false }) { inspector.add(Group("Components", [Button("Combine as variants", .secondary, help: "Make these components variants of one component set") { [weak self] in self?.combineVariants() }])) }
       guard l.allSatisfy({ $0.p.type != "SECTION" && !$0.isSlice }) else { inspector.arrange(l, size: nil); helpers.panel(l); return }
       showTexts(l); inspector.arrange(l, size: textPanel?.box); scaler.show(); if points != nil { pointRows(l[0]) }; manyPaints("Fill", .fills, l.map { $0.p.fills ?? [] }, l); manyPaints("Stroke", .strokes, l.map { $0.p.strokes ?? [] }, l)
       effects(l); modes.fill(l); wireVariables(l); helpers.panel(l); showKnobs(); multi.panel()

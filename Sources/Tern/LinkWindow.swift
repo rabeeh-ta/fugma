@@ -20,7 +20,7 @@ extension LinkMode {
     guard let g = editor.engine, case let l = live(g), !l.isEmpty else { return }; let can = kinds(for: l, g)
     MenuList.show(Self.kinds.indices.filter(can.contains).map { v in MenuEntry(Self.kinds[v].0, icon: Self.kinds[v].1) { [weak self] in self?.append(Self.kinds[v].2, g) } }, from: v.bounds, in: v) }
   private func append(_ k: Link.Kind, _ g: Engine) {
-    if case .url = k { typing = live(g).first?.item.steps.count; refill(); return }
+    if case .url = k { typing = live(g).first?.item.steps.count; change(picks) { _, i in i.map { [.step($0.steps.count, .init(kind: .url("")))] } ?? [] }; return }
     change(picks) { [weak self] n, i in guard let self, let i, let a = fresh(k, n, g) else { return [] }; return [.step(i.steps.count, a)] } }
   /// An action of this kind for a layer, with the nearest goal. nil when there is none.
   private func fresh(_ k: Link.Kind, _ n: Node, _ g: Engine) -> Link.Action? {
@@ -51,7 +51,6 @@ extension LinkMode {
     if alike, i.link.event == .key { out.append(row("Key", keys(i.link, mixed: !same(Self.keyName)))) }
     guard l.allSatisfy({ $0.item.steps.count == i.steps.count }) else { return out + [SideLine(), row("Action", label("Mixed", 11))] + ends(l, g) + [words("These interactions have different actions. Choose fewer of them to change what they do.")] }
     for k in i.steps.indices { out.append(SideLine()); out += step(l, k, g) }
-    if typing == i.steps.count { out += [SideLine(), row("Action", { let d = Dropdown(help: "Action"); d.items = [Self.kinds[4].0]; d.icon = Self.kinds[4].1; return d }()), address(typing!)] }
     return out + older(l, g) }
 
   /// Where interactions with different actions lead. Each keeps what it does there.
@@ -72,15 +71,15 @@ extension LinkMode {
     func put(_ f: @escaping (inout Link.Action) -> Void) { change(picks) { _, i in guard let i, i.steps.indices.contains(k) else { return [] }; var b = Link.Action(kind: .go); if case .does(let x) = i.steps[k] { b = x }; f(&b); return [.step(k, b)] }; var b = a; f(&b); remember(b) }
     let one = Set(l.map { ObjectIdentifier(top($0.node)) }).count == 1, near = screens(n, g, own: !one), sets = g.sync { g.scene.stateSets(n) }, shared = l.count == 1 ? nil : g.sync { l.map { Set(g.scene.statesNear($0.node)) } }, states = sets.flatMap(\.states).filter { s in shared?.allSatisfy { $0.contains(s) } ?? true }, other = g.sync { g.scene.otherState(n) }.flatMap { states.contains($0) ? $0 : nil } ?? states.first
     let goals = l.count == 1 ? g.sync { g.scene.scrollGoals(n) } : [], can = self.kinds(for: l, g)
-    let kinds = Dropdown(help: "Action"); kinds.items = Self.kinds.map(\.0); kinds.index = typing == k ? 4 : Self.number(a.kind); kinds.isMixed = !alike && typing != k; if alike || typing == k { kinds.icon = Self.kinds[kinds.index].1 }; kinds.searchAbove = 20
+    let kinds = Dropdown(help: "Action"); kinds.items = Self.kinds.map(\.0); kinds.index = Self.number(a.kind); kinds.isMixed = !alike; if alike { kinds.icon = Self.kinds[kinds.index].1 }; kinds.searchAbove = 20
     let pick: (Int) -> Void = { [weak self, weak kinds] v in guard let self, let kinds else { return }; let kind = Self.kinds[v].2; typing = nil
       switch kind {
       case .go, .over, .swap: put { let keep = $0.target.flatMap { near.contains($0) ? $0 : nil }; $0 = self.with($0, kind, keep ?? near.first) }
       case .state: put { $0 = self.with($0, kind, other); if !["SMART_ANIMATE", "DISSOLVE", "INSTANT_TRANSITION"].contains($0.move) { $0.move = "SMART_ANIMATE" } }
       case .scroll: if alike, case .scroll = a.kind {} else if goals.isEmpty { editor.say(Refusal("There is no layer on this screen to scroll to")); show() } else { put { $0 = self.styled(.scroll, goals[0].index) } }
-      case .url: if alike, case .url = a.kind {} else { typing = k; refill() }
+      case .url: if alike, case .url = a.kind {} else { typing = k; put { $0 = Link.Action(kind: .url("")) } }
       default: put { $0 = Link.Action(kind: kind) } } }
-    kinds.custom = { [weak kinds] in Self.kinds.enumerated().filter { can.contains($0.offset) || $0.offset == kinds?.index }.map { v, x in MenuEntry(x.0, icon: x.1, checked: alike && v == kinds?.index) { if !alike || v != kinds?.index { pick(v) } } } }; kinds.pick = pick; rows.append(row("Action", kinds)); if typing == k { return rows + [address(k)] }
+    kinds.custom = { [weak kinds] in Self.kinds.enumerated().filter { can.contains($0.offset) || $0.offset == kinds?.index }.map { v, x in MenuEntry(x.0, icon: x.1, checked: alike && v == kinds?.index) { if !alike || v != kinds?.index { pick(v) } } } }; kinds.pick = pick; rows.append(row("Action", kinds))
     let screens = numbers.isSubset(of: [0, 5, 6]), aims = Set(all.map { $0?.target }); var over: Node?
     if screens || alike { switch a.kind {
     case .go, .over, .swap, .state:
@@ -100,7 +99,7 @@ extension LinkMode {
       let d = Dropdown(help: "The layer to scroll to"), known = goals.firstIndex { $0.index == a.target }, extra = known == nil ? [a.target.map { g.scene.title($0) } ?? "None"] : []; d.items = extra + goals.map { $0.p.name ?? "" }; d.index = known ?? 0; d.searchAbove = 20
       d.pick = { v in let i = v - extra.count; if goals.indices.contains(i) { put { $0.target = goals[i].index } } }; rows.append(row("Layer", d))
     case .scroll: let t = label(aims.count > 1 ? "Mixed" : a.target.map { g.scene.title($0) } ?? "", 11, UI.ink); t.lineBreakMode = .byTruncatingTail; rows.append(row("Layer", t))
-    case .url(let u): let f = Field("", numeric: false, help: "Web address"); f.value = u; if Set(all.map { "\($0?.kind ?? .go)" }).count > 1 { f.value = ""; f.isMixed = true }; f.commit = { [weak self] t in if t.trimmingCharacters(in: .whitespaces).isEmpty { self?.show() } else { put { $0.kind = .url(Self.whole(t)) } } }; rows.append(row("Link", f))
+    case .url(let u): let f = Field("", numeric: false, help: "Web address"); f.value = u; if Set(all.map { "\($0?.kind ?? .go)" }).count > 1 { f.value = ""; f.isMixed = true }; f.placeholder = "example.com"; if typing == k { typing = nil; Self.type(in: f) }; f.commit = { t in let t = t.trimmingCharacters(in: .whitespaces), w = t.isEmpty ? "" : Self.whole(t); if w != u || f.isMixed { put { $0.kind = .url(w) } } }; rows.append(row("Link", f))
     default: break } }
     if l.contains(where: { $0.item.link.lost == .gone }), all.contains(where: { $0 == nil }) { rows.append(words(l.count == 1 ? "The frame this led to isn't in this file. Choose another one." : "Some of them led to a frame that isn't in this file. Choose another one.")) }
     if let over { rows.append(SideLine()); rows += overlay(over, g) }
@@ -116,10 +115,6 @@ extension LinkMode {
     f.pick = { save($0, q[3]) }; f.alpha.commit = { if let x = Double($0) { save(now, CGFloat(min(max(x, 0), 100) / 100)) } }; f.commit = { save($0, $0.alphaComponent) }; return [row("Position", p), c, v, f] }
 
   static func whole(_ t: String) -> String { let t = t.trimmingCharacters(in: .whitespacesAndNewlines); return t.contains(":") ? t : "https://" + t }
-  /// The field for the address of an action that becomes a link. It counts once something is typed.
-  private func address(_ k: Int) -> NSView {
-    let f = Field("", numeric: false, help: "Web address"); f.placeholder = "example.com"; Self.type(in: f)
-    f.commit = { [weak self] t in guard let self, typing == k else { return }; typing = nil; if t.trimmingCharacters(in: .whitespaces).isEmpty { refill() } else { change(picks) { _, _ in [.step(k, .init(kind: .url(Self.whole(t))))] } } }; return row("Link", f) }
 
   // MARK: How it moves
   static let styles: [(String, String)] = [("Instant", "INSTANT_TRANSITION"), ("Dissolve", "DISSOLVE"), ("Smart animate", "SMART_ANIMATE"), ("Move in", "MOVE_FROM_"), ("Move out", "MOVE_OUT_TO_"), ("Push", "PUSH_FROM_"), ("Slide in", "SLIDE_FROM_"), ("Slide out", "SLIDE_OUT_TO_")]
