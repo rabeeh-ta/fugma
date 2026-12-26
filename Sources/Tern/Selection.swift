@@ -168,10 +168,12 @@ extension Editor {
     if l.count == 1, l[0].p.type == "SECTION" { return { g in try g.scene.reshape(section: l[0], to: b) } }
     if !hold.marks.isEmpty { return { g in try hold.fitted(g, a, b, still: still) } }
     return filling(fills, cells) { [unowned self] g in try fit(g, g.scene.tops(l), still) { Arranger.fit($0, from: a, to: b) } } }
+  /// A new size. With ⌃ held a locked ratio doesn't count for this once: the lock stays on, and holds the new sides from now on.
+  func sides(_ n: Node, _ z: CGSize) -> [Edit] { canvas.arranger.loose && n.proportions != nil && !n.sizesItself && !n.insideInstance ? [.look(.locked(false)), .resize(z), .look(.locked(true))] : [.resize(z)] }
   func fit(_ g: Engine, _ l: [Node], _ still: Bool, _ to: (CGRect) -> CGRect) throws -> Step {
     func plan(_ n: Node) -> (node: Node, edits: [Edit]) { let f = n.pageFrame, q = to(f), s = n.p.size ?? .zero, t = n.toPage
-      if !Scene.straight(t) { let r = Scene.stretched(t, s, from: f, to: q); return (n, (g.scene.seated(n) ? [] : [self.moved(n, r.at.tx - t.tx, r.at.ty - t.ty)]) + [.resize(r.size)]) }
-      return (n, (g.scene.seated(n) ? [] : [self.moved(n, q.minX - f.minX, q.minY - f.minY)]) + [.resize(CGSize(width: s.width * (f.width > 0 ? q.width / f.width : 1), height: s.height * (f.height > 0 ? q.height / f.height : 1)))]) }
+      if !Scene.straight(t) { let r = Scene.stretched(t, s, from: f, to: q); return (n, (g.scene.seated(n) ? [] : [self.moved(n, r.at.tx - t.tx, r.at.ty - t.ty)]) + sides(n, r.size)) }
+      return (n, (g.scene.seated(n) ? [] : [self.moved(n, q.minX - f.minX, q.minY - f.minY)]) + sides(n, CGSize(width: s.width * (f.width > 0 ? q.width / f.width : 1), height: s.height * (f.height > 0 ? q.height / f.height : 1)))) }
     guard still, l.contains(where: { g.scene.canStay($0) || g.scene.canCrop($0) }) else { return try g.scene.change(l.map(plan)) }
     return try g.scene.recorded { for n in l { if g.scene.canStay(n), Scene.straight(n.toPage) { _ = try g.scene.resizeAlone(n, to: to(n.pageFrame)) } else if g.scene.canCrop(n) { _ = try g.scene.resizeCropping(n, to: to(n.pageFrame)) } else { _ = try g.scene.change([plan(n)]) } } } }
   /// Lines layers up with the box around all of them, or a single one with its parent.

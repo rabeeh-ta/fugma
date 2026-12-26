@@ -88,10 +88,11 @@ extension Scene {
     guard (try? fieldID("NodeChange", "lockMode")) != nil, on || f["lockMode"] != nil else { return ["locked": on ? Data([1]) : nil as Data?] }
     return ["locked": Data([on ? 1 : 0]), "lockMode": encoded(on ? 1 : 0)] }
   /// The size a layer takes when `z` is asked for: within its limits, and in proportion when it keeps its proportions.
-  public func allowed(_ n: Node, _ z: CGSize) -> CGSize {
+  /// `loose`: only within its limits.
+  public func allowed(_ n: Node, _ z: CGSize, loose: Bool = false) -> CGSize {
     let was = n.p.size ?? z, own = n.p.flow?.least ?? .zero, least = CGSize(width: max(own.width, Solver.floor(n, 0)), height: max(own.height, Solver.floor(n, 1))), most = n.p.flow?.most ?? .zero
     func top(_ v: CGFloat) -> CGFloat { v > 0 ? v : .infinity }
-    guard !n.sizesItself, n.p.type != "LINE", let r = n.proportions else { return CGSize(width: max(min(z.width, top(most.width)), least.width), height: max(min(z.height, top(most.height)), least.height)) }
+    guard !loose, !n.sizesItself, n.p.type != "LINE", let r = n.proportions else { return CGSize(width: max(min(z.width, top(most.width)), least.width), height: max(min(z.height, top(most.height)), least.height)) }
     // The side that changed more decides, unless both already fit together.
     let dx = abs(z.width / max(was.width, 0.01) - 1), dy = abs(z.height / max(was.height, 0.01) - 1)
     if max(dx, dy) < 1e-6 { return z }

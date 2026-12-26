@@ -13,6 +13,9 @@ final class Arranger {
   var turnedBy: CGFloat = 0, pointing = 0
   /// ⌘ is held in a resize: what is in the frame stays where it is, and a picture is cropped.
   private(set) var staying = false
+  /// ⌃ held while resizing: a locked aspect ratio doesn't count for this once. https://help.figma.com/hc/en-us/articles/360039956914
+  private(set) var loose = false
+  func free(_ keys: NSEvent.ModifierFlags) { loose = keys.contains(.control) && !keys.contains(.shift) && !scaling }
   var from: CGPoint { start }
   private(set) lazy var pivot = Pivot(canvas)
   /// A side in auto layout catches at the size of all the room there is.
@@ -108,13 +111,13 @@ final class Arranger {
 
   func dragged(_ e: NSEvent, _ p: CGPoint) { dragged(p, e.modifierFlags) }
   /// Letting go of ⌥ a moment before the button still makes the copy: Figma's release notes, July 2021. They don't say how long before.
-  private var optionAt = 0.0
+  private var optionAt = 0.0, option = false
   private func copies(_ e: NSEvent) -> Bool { e.modifierFlags.contains(.option) || CACurrentMediaTime() - optionAt < 0.15 }
   /// A key was pressed or let go in the middle of a drag.
   func again(_ f: NSEvent.ModifierFlags) { if begun, let last { dragged(last, f) } }
   var isDragging: Bool { begun }
   private func dragged(_ p: CGPoint, _ keys: NSEvent.ModifierFlags) {
-    guard let job else { return }; last = p; if keys.contains(.option) { optionAt = CACurrentMediaTime() }
+    guard let job else { return }; last = p; if option || keys.contains(.option) { optionAt = CACurrentMediaTime() }; option = keys.contains(.option)     // also when the pointer rested before ⌥ went up
     let far = hypot(p.x - start.x, p.y - start.y) * canvas.zoom >= 3
     if !begun {
       guard far else { return }; begun = true; canvas.hover(nil); if case .zoom = job {} else if case .marquee = job {} else if case .pivot = job { pivot.take() } else { onClick = nil; guard begin(job) else { self.job = nil; return } }
@@ -141,7 +144,7 @@ final class Arranger {
       // Cut off by the frame they would go into, but not while a line shows their place in auto layout.
       let home = drop?.into ?? moved.first?.parent; lift.move(by, copies: keys.contains(.option), into: drop?.line != nil ? nil : cutting(home))
     case .resize(let grip):
-      let f = base; var r = f
+      let f = base; var r = f; self.free(keys)
       if grip.x == 0 { let m = min(dx, f.width - 1); r.origin.x += m; r.size.width -= m } else if grip.x == 1 { r.size.width = max(1, f.width + dx) }
       if grip.y == 0 { let m = min(dy, f.height - 1); r.origin.y += m; r.size.height -= m } else if grip.y == 1 { r.size.height = max(1, f.height + dy) }
       let bare = r
@@ -208,7 +211,7 @@ final class Arranger {
   /// How large a picture of the layers has become with the scale tool, and around which point. 1: it is over.
   var onScaling: (CGFloat, CGPoint) -> Void = { _, _ in }
   var onCarry: (CGPoint, Node?) -> Void = { _, _ in }, onTry: (CGRect, CGRect) -> Void = { _, _ in }, onStopTry: () -> Void = {}; private var tried: CGRect?; private(set) var first: CGSize?
-  private func finish() { full.clear(); if begun { lift.land(); if case .move = job { onCarry(.zero, nil) } else if scaling, case .resize = job { onScaling(1, .zero) } }; leaning = nil; own = nil; tried = nil; staying = false; turnedBy = 0; drop = nil; moved = []; vetted = [:]; beside = nil; last = nil; show(nil as Drop?); job = nil; begun = false; onClick = nil; snapper = nil; canvas.ghost = nil; band.path = nil; show([]); canvas.drawSelection() }
+  private func finish() { loose = false; option = false; full.clear(); if begun { lift.land(); if case .move = job { onCarry(.zero, nil) } else if scaling, case .resize = job { onScaling(1, .zero) } }; leaning = nil; own = nil; tried = nil; staying = false; turnedBy = 0; drop = nil; moved = []; vetted = [:]; beside = nil; last = nil; show(nil as Drop?); job = nil; begun = false; onClick = nil; snapper = nil; canvas.ghost = nil; band.path = nil; show([]); canvas.drawSelection() }
   func clear() { snapper = nil; show([]) }
   /// The slanted box as it is being dragged.
   private(set) var leaning: Slant?; var onLean: (Slant, Slant?, Bool) -> Void = { _, _, _ in }

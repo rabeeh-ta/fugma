@@ -72,14 +72,14 @@ extension Arranger {
   var one: Node? { canvas.selection.count == 1 ? canvas.selection[0] : nil }
   /// The box in proportion, or nil when its sides may change on their own. Dragging a side keeps the middle of the other two in place.
   func even(_ r: CGRect, _ f: CGRect, _ g: CGPoint, _ shift: Bool) -> CGRect? {
-    if !shift, !scaling, NSEvent.modifierFlags.contains(.control) { return nil }     // free for this once
+    if loose { return nil }     // free for this once
     guard shift || scaling || one.map({ $0.proportions != nil && !$0.sizesItself }) == true else { return nil }
     let kx = r.width / max(f.width, 1), ky = r.height / max(f.height, 1), k = g.x == 0.5 ? ky : g.y == 0.5 ? kx : max(kx, ky); return anchored(CGSize(width: f.width * k, height: f.height * k), f, g) }
   private func anchored(_ z: CGSize, _ f: CGRect, _ g: CGPoint) -> CGRect { CGRect(x: g.x == 0 ? f.maxX - z.width : g.x == 1 ? f.minX : f.midX - z.width / 2, y: g.y == 0 ? f.maxY - z.height : g.y == 1 ? f.minY : f.midY - z.height / 2, width: z.width, height: z.height) }
   /// The box kept within the layer's smallest and largest size.
   func held(_ r: CGRect, _ f: CGRect, _ g: CGPoint) -> CGRect {
     guard !scaling, let n = one, let s = canvas.engine?.scene, let z = first ?? n.p.size, z.width > 0, z.height > 0 else { return r }; let kx = f.width / z.width, ky = f.height / z.height
-    let q = s.allowed(n, CGSize(width: r.width / kx, height: r.height / ky)), w = CGSize(width: q.width * kx, height: q.height * ky); if abs(w.width - r.width) < 0.001, abs(w.height - r.height) < 0.001 { return r }
+    let q = s.allowed(n, CGSize(width: r.width / kx, height: r.height / ky), loose: loose), w = CGSize(width: q.width * kx, height: q.height * ky); if abs(w.width - r.width) < 0.001, abs(w.height - r.height) < 0.001 { return r }
     var o = anchored(w, f, g); if g.x == 0.5, w.width == r.width { o.origin.x = r.minX }; if g.y == 0.5, w.height == r.height { o.origin.y = r.minY }; return o }
 }
 

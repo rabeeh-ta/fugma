@@ -36,7 +36,7 @@ extension Canvas {
 extension Arranger {
   /// The slanted box while one of its squares is dragged: where it goes, in the measure the layer had at the start.
   func lean(_ grip: CGPoint, _ d: CGPoint, _ keys: NSEvent.ModifierFlags, from s: Slant) -> Slant {
-    let f = s.box, v = s.own(d); var r = f; func side(_ x: CGFloat) -> CGFloat { max(1, landsWhole ? x.rounded() : (x * 100).rounded() / 100) }
+    let f = s.box, v = s.own(d); free(keys); var r = f; func side(_ x: CGFloat) -> CGFloat { max(1, landsWhole ? x.rounded() : (x * 100).rounded() / 100) }
     if grip.x != 0.5 { r.size.width = side(f.width + (grip.x == 0 ? -v.x : v.x)); if grip.x == 0 { r.origin.x = f.maxX - r.width } }
     if grip.y != 0.5, f.height > 0 { r.size.height = side(f.height + (grip.y == 0 ? -v.y : v.y)); if grip.y == 0 { r.origin.y = f.maxY - r.height } }
     if let q = even(r, f, grip, keys.contains(.shift)) { r = q }
@@ -53,7 +53,7 @@ extension Editor {
     let still = canvas.arranger.staying; return { [unowned self] g in
       if still, g.scene.canCrop(n) { return try g.scene.resizeCropping(n, own: b.box) }
       let o = CGPoint(x: b.box.minX, y: b.box.minY).applying(b.to), was = CGPoint(x: a.box.minX, y: a.box.minY).applying(a.to), dx = o.x - was.x, dy = o.y - was.y
-      return try g.scene.change([(n, (g.scene.seated(n) || dx == 0 && dy == 0 ? [] : [moved(n, dx, dy)]) + [.resize(b.box.size)])]) } }
+      return try g.scene.change([(n, (g.scene.seated(n) || dx == 0 && dy == 0 ? [] : [moved(n, dx, dy)]) + sides(n, b.box.size))]) } }
   func wireLeaning() {
     canvas.arranger.onLean = { [weak self] a, b, done in
       guard let self, let n = picked.first, picked.count == 1 else { return }; guard let b, b != a else { hands.stop(); return }
