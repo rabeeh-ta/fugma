@@ -11,6 +11,8 @@ final class Popup: NSPanel {
   private var local = NSRect.zero   // relative to the app window, so it stays right when that window moves
   /// Set while the screen eyedropper is active, so picking does not close the popup.
   var holding = false
+  /// What a double-click on the control it was opened from does. The first click has opened it by then.
+  var twice: (() -> Void)?
   /// Opened from a row of another menu.
   private(set) var isBeside = false
   private var monitor: Any?, away: NSObjectProtocol?, resized: NSObjectProtocol?, onClose: () -> Void = {}
@@ -35,7 +37,7 @@ final class Popup: NSPanel {
       guard let p, !p.holding, current === p else { return e }
       if e.type == .keyDown { guard e.keyCode == 53, e.window === p, !(p.firstResponder is NSTextView) else { return e }; p.close(); return nil }
       if e.window === p { return e }
-      let hit = p.anchor.contains(NSEvent.mouseLocation) && e.type == .leftMouseDown; if hit, side == .right { return nil }; p.close(); if !hit { while let c = current, c !== e.window { c.close() } }; return hit ? nil : e }
+      let hit = p.anchor.contains(NSEvent.mouseLocation) && e.type == .leftMouseDown; if hit, side == .right { return nil }; p.close(); if hit, e.clickCount == 2, let t = p.twice { t(); return nil }; if !hit { while let c = current, c !== e.window { c.close() } }; return hit ? nil : e }
     p.away = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak p] _ in if p?.holding == false { p?.close() } }
     p.resized = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: w, queue: .main) { [weak p] _ in p?.close() }
     current = p; NSAccessibility.post(element: p, notification: .created); return p
@@ -120,6 +122,7 @@ struct MenuEntry {
   /// Shows on the canvas what choosing it would do, when the pointer or the arrow keys rest on it. `MenuRows.untry` takes it back.
   var tries: (() -> Void)?
   /// A drawing at the end of the row, such as the stroke of a brush. The row is a little higher then. `Self.artSize` is the room it has.
+  var mark: String?     // a sign at the end of the row
   var art: CGPath?; static let artSize = CGSize(width: 104, height: 24)
   /// Looks up `more` when the list beside it opens, for a list that takes a while to find.
   var later: (() -> [MenuEntry])?
@@ -227,7 +230,7 @@ final class MenuRows: NSView {
     let long = entries.sorted { $0.title.count + $0.shortcut.count > $1.title.count + $1.shortcut.count }.prefix(12)
     func wide(_ t: String) -> CGFloat { NSAttributedString(string: t, attributes: [.font: UI.font(11)]).size().width }
     func room(_ e: MenuEntry) -> CGFloat {
-      var w = wide(e.title); if !e.more.isEmpty { w += 24 }; if e.closes != nil { w += 24 }; if e.art != nil { w += MenuEntry.artSize.width + 12 }
+      var w = wide(e.title); if !e.more.isEmpty { w += 24 }; if e.closes != nil { w += 24 }; if e.art != nil { w += MenuEntry.artSize.width + 12 }; if e.mark != nil { w += 28 }
       if !e.shortcut.isEmpty { w += 24 + wide(e.shortcut) }; return w }
     wanted = ceil(long.map(room).max() ?? 0) + lead + 18
   }
@@ -251,6 +254,7 @@ final class MenuRows: NSView {
       if e.starred != nil { if e.star || i == hot { UI.symbol(e.star ? "star.fill" : "star", 10, e.star ? UI.accent : UI.dim)?.paint(in: starred(i)) }; right -= 20 }
       if e.closes != nil { if i == hot { UI.symbol("xmark", 9, ink)?.paint(in: starred(i)) }; right -= 20 }
       if !e.more.isEmpty { UI.symbol("chevron.right", 9, ink)?.paint(in: NSRect(x: bounds.width - 31, y: q.minY, width: 24, height: q.height)); right -= 20 }
+      if let m = e.mark { UI.symbol(m, 11, quiet)?.paint(in: NSRect(x: right - 16, y: q.minY, width: 20, height: q.height)); right -= 28 }
       if !e.shortcut.isEmpty { let s = NSAttributedString(string: e.shortcut, attributes: [.font: UI.font(11), .foregroundColor: quiet]), z = s.size(); right -= z.width; s.draw(at: NSPoint(x: right, y: q.minY + (q.height - z.height) / 2)); right -= 16 }
       if let a = e.art, let c = NSGraphicsContext.current?.cgContext { let z = MenuEntry.artSize; right -= z.width - 4; c.saveGState(); c.translateBy(x: right, y: q.midY - z.height / 2); c.addPath(a); c.setFillColor(ink.cgColor); c.fillPath(); c.restoreGState(); right -= 16 }
       let font = e.face.map { FontList.face($0, e.checked) } ?? UI.font(11)

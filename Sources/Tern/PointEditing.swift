@@ -58,6 +58,8 @@ final class PointEditor: NSView {
   /// For tests: how long the slowest step of a drag took on the main thread, and what the work beside it took.
   static var slowest = 0.0, aside = 0.0, steps = 0
 
+  /// What was selected when the tool was taken: a new shape lands right above it.
+  var over: [Node] = []
   init(_ e: Editor, _ l: [Node], in home: Node, _ t: Tool) {
     editor = e; parts = l.isEmpty ? [OpenShape(nil)] : l.map(OpenShape.init); active = parts.count - 1; latest = active; self.home = home; tool = t; super.init(frame: e.canvas.bounds); autoresizingMask = [.width, .height]; wantsLayer = true; layerContentsRedrawPolicy = .onSetNeedsDisplay
     for l in [wet.layer, brush.stripes, brush.edge, builder.tone] { layer!.addSublayer(l) }
@@ -385,7 +387,7 @@ final class PointEditor: NSView {
     let kind = tool.kind, look = PenStroke.look(kind, in: g), ink = ink(g), seed = wet.seed, line = landing?.made ?? nil
     editor.act { _ in try g.scene.landed(in: home, at: pressed) { var n: Node!; let s = try g.scene.recorded { n = try line.map { try g.scene.draw($0.0, in: home, ink: ink, seed: seed) } ?? g.scene.draw(m, in: home, look: look, ink: ink)
       // "Pencil strokes no longer … disturbing auto layout in frames": what is drawn by hand stays where it was drawn.
-      if tool.free { try g.scene.leaveAlone(n) } }; made = n; return (s, [n]) } }
+      if tool.free { try g.scene.leaveAlone(n) }; try editor.rise(n, g, over: over) }; made = n; return (s, [n]) } }
     if let made { PenStroke.drew(made, g, ink: ink, kind, stops: line?.1); node = made } }
   private func deleteAll() { let l = nodes; guard !l.isEmpty, let g = editor.engine else { return }; unpaint(); busy = true; parts = [OpenShape(nil)]; active = 0; latest = 0; editor.act { _ in (try g.scene.delete(l.flatMap(editor.multi.mates)), []) }; busy = false; if !tool.draws { editor.leavePoints() } else { load() } }
   /// Puts back what a drag that goes nowhere had changed.
@@ -472,6 +474,6 @@ extension Editor {
     if s != nil { tuning?.close(); leaveCrop() }
     let t = s.flatMap { PointEditor.Tool.drawing[$0] }
     if let t { guard let page = canvas.page else { return }
-      if let p = points { p.take(t); if p.node == nil { penChanged() } } else { let c = canvas.selected.flatMap { n in n.hasChildren && ["FRAME", "SECTION"].contains(n.p.type ?? "") && engine?.scene.obstacle(into: n) == nil ? n : n.parent } ?? page, home = !c.insideInstance && ["FRAME", "SECTION", "CANVAS", "SYMBOL"].contains(c.p.type ?? "") && !c.arranges ? c : page; canvas.select([]); canvas.texting = true; points = PointEditor(self, [], in: home, t); fill(nil) }
+      if let p = points { p.take(t); if p.node == nil { penChanged() } } else { let c = canvas.selected.flatMap { n in n.hasChildren && ["FRAME", "SECTION"].contains(n.p.type ?? "") && engine?.scene.obstacle(into: n) == nil ? n : n.parent } ?? page, home = !c.insideInstance && ["FRAME", "SECTION", "CANVAS", "SYMBOL"].contains(c.p.type ?? "") && !c.arranges ? c : page; let over = canvas.selection; canvas.select([]); canvas.texting = true; let p = PointEditor(self, [], in: home, t); p.over = over; points = p; fill(nil) }
     } else if let p = points, !hand { if s != nil || p.node == nil { leavePoints() } else { p.take(.move) } } }
 }

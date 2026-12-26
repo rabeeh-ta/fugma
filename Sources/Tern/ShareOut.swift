@@ -178,6 +178,6 @@ extension NSMenu {
       if let s = i.submenu { var e = MenuEntry(i.title, enabled: i.isEnabled); e.more = s.entries(); return e }
       // The layers under the pointer are listed with the sign the layer list has for them.
       let n = i.representedObject as? Node
-      return MenuEntry(i.title, icon: n.map(Editor.icon), shortcut: n?.p.pinned == true ? "Locked" : MenuBar.keys[i.title] ?? k, checked: i.state == .on, enabled: i.isEnabled, destructive: i.title == "Delete") { if let a = i.action { NSApp.sendAction(a, to: i.target, from: i) } } }
+      var m = MenuEntry(i.title, icon: n.map(Editor.icon), shortcut: MenuBar.keys[i.title] ?? k, checked: i.state == .on, enabled: i.isEnabled, destructive: i.title == "Delete") { if let a = i.action { NSApp.sendAction(a, to: i.target, from: i) } }; if n?.p.pinned == true { m.mark = "lock" }; return m }
   }
 }

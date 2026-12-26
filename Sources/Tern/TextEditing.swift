@@ -349,7 +349,7 @@ extension Editor {
     let drawn = f.width >= 4, o = drawn ? f.origin : CGPoint(x: f.minX, y: (f.minY - l / 2).rounded())
     // "This creates a layer with text resizing set to Fixed size": https://help.figma.com/hc/en-us/articles/360039956434. One that is only wide holds a line.
     m.autoSize = drawn ? 0 : 1; m.box = CGSize(width: f.width, height: f.height >= 4 ? f.height : l.rounded()); m.alignH = lastAlignment
-    canvas.selected = nil; reveal(nil); fill(nil)
+    canvas.selected = nil; reveal(nil); fill(nil); TextEditing.over = canvas.drawnOver
     guard let t = TextEditing(self, nil, in: parent, m, first: m, at: CGAffineTransform(translationX: o.x, y: o.y)) else { NSSound.beep(); return }
     // There is no layer yet, so only the text settings show.
     for g in groups { g.isHidden = g !== extra }
@@ -357,7 +357,7 @@ extension Editor {
   }
   func addText(_ m: TextModel, in parent: Node, at o: CGPoint, from p: CGPoint? = nil, along: [Step] = []) {
     TextPanel.lastStyle = m.base
-    land(in: parent, at: p) { g in var n: Node!; let s = try g.scene.recorded { g.scene.take(along); n = try g.scene.createText(m, in: parent, at: o) }; return (s, [n]) }
+    land(in: parent, at: p) { g in var n: Node!; let s = try g.scene.recorded { g.scene.take(along); n = try g.scene.createText(m, in: parent, at: o); try rise(n, g, over: TextEditing.over) }; return (s, [n]) }; TextEditing.over = []
   }
   /// One change to a text layer, as one undo step.
   func changeText(_ n: Node, _ f: (Scene) throws -> Void) {
@@ -374,6 +374,8 @@ extension Editor {
   }
   /// Milliseconds the last change held the main thread, for the test driver.
   static var cost = 0.0, wrote = 0.0
+  /// What was selected when a new text was begun: it lands right above it.
+  static var over: [Node] = []
   func put(_ p: TextPanel) { textPanel = p; extra.insertArrangedSubview(p, at: 0); p.widthAnchor.constraint(equalTo: extra.widthAnchor).isActive = true }
   /// The same for several texts.
   func showTexts(_ l: [Node]) {

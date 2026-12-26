@@ -21,7 +21,7 @@ final class ZoomButton: Control {
 
 /// The name of the design, large, with what can be done with the file behind it.
 final class FileName: Control {
-  var entries: () -> [MenuEntry] = { [] }; private static let font = UI.font(13, .semibold)
+  var entries: () -> [MenuEntry] = { [] }, rename: () -> Void = {}; private static let font = UI.font(13, .semibold)
   var name = "" { didSet { guard name != oldValue else { return }; needsDisplay = true; invalidateIntrinsicContentSize(); setAccessibilityLabel(name); toolTip = name } }
   init() { super.init(frame: .zero); setAccessibilityElement(true); setAccessibilityRole(.popUpButton); setContentCompressionResistancePriority(.init(1), for: .horizontal); setContentHuggingPriority(.defaultHigh, for: .horizontal) }
   required init?(coder: NSCoder) { nil }
@@ -30,8 +30,9 @@ final class FileName: Control {
   override func draw(_ r: NSRect) {
     if hovering || pressed || focused { box(pressed ? UI.raisedDown : hovering ? UI.raisedHover : .clear, nil, focus: focused) }
     let w = min(width(name, Self.font), bounds.width - 28); write(name, Self.font, UI.ink, in: NSRect(x: 6, y: 0, width: w + 1, height: bounds.height)); symbol("chevron.down", 9, UI.dim)?.paint(in: NSRect(x: 6 + w + 5, y: 0, width: 12, height: bounds.height)) }
-  private func open() { pressed = true; openMenu = MenuList.show(entries(), from: bounds, in: self) { [weak self] in self?.pressed = false; self?.hovering = false } }
-  override func mouseDown(with e: NSEvent) { settle(); open() }
+  private func open() { pressed = true; openMenu = MenuList.show(entries(), from: bounds, in: self) { [weak self] in self?.pressed = false; self?.hovering = false }; Popup.current?.twice = { [weak self] in self?.rename() } }
+  /// "Select Rename from the File menu or double-click on the file name": https://help.figma.com/hc/en-us/articles/360039831974
+  override func mouseDown(with e: NSEvent) { settle(); if e.clickCount == 2 { Popup.closeAll(); rename() } else { open() } }
   override func keyDown(with e: NSEvent) { if [36, 49, 76, 125].contains(e.keyCode) { open() } else { super.keyDown(with: e) } }
   override func accessibilityPerformPress() -> Bool { open(); return true }
 }
@@ -45,7 +46,9 @@ final class FileHead: NSView {
     for v in [name, folder, hide, line] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
     NSLayoutConstraint.activate([heightAnchor.constraint(equalToConstant: 65), name.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10), name.centerYAnchor.constraint(equalTo: topAnchor, constant: 23), name.trailingAnchor.constraint(lessThanOrEqualTo: hide.leadingAnchor, constant: -4),
       hide.centerYAnchor.constraint(equalTo: name.centerYAnchor), hide.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12), folder.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16), folder.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -16), folder.centerYAnchor.constraint(equalTo: topAnchor, constant: 44),
-      line.leadingAnchor.constraint(equalTo: leadingAnchor), line.trailingAnchor.constraint(equalTo: trailingAnchor), line.bottomAnchor.constraint(equalTo: bottomAnchor), line.heightAnchor.constraint(equalToConstant: 1)]); name.entries = { [weak self] in self?.menu() ?? [] } }
+      line.leadingAnchor.constraint(equalTo: leadingAnchor), line.trailingAnchor.constraint(equalTo: trailingAnchor), line.bottomAnchor.constraint(equalTo: bottomAnchor), line.heightAnchor.constraint(equalToConstant: 1)]); name.entries = { [weak self] in self?.menu() ?? [] }; name.rename = { [weak self] in self?.renameSoon() } }
+  /// Also from the menu, and while this panel is away.
+  func renameSoon() { if window == nil || isHiddenOrHasHiddenAncestor { editor.browser.toggleSlim() }; DispatchQueue.main.async { self.rename() } }
   required init?(coder: NSCoder) { nil }
   func show(_ s: Session?) { name.name = s?.title ?? ""; editor.slimHead.name.name = name.name; folder.stringValue = s.map { $0.draft ? "Not saved yet" : $0.url.deletingLastPathComponent().lastPathComponent } ?? "" }
   /// Types another name for the file where its name stands.
@@ -54,7 +57,7 @@ final class FileHead: NSView {
     let e = editor, b = e.browser, s = b.session, here = s.map { !$0.draft && FileManager.default.fileExists(atPath: $0.url.path) } ?? false
     var colors = MenuEntry("File color profile", icon: "circle.lefthalf.filled", enabled: e.engine != nil); colors.more = e.profileEntries()
     return (e.own ? [MenuEntry("Save", icon: "square.and.arrow.down", shortcut: "⌘S") { e.save() }] : []) + [MenuEntry("Export .fig…", icon: "square.and.arrow.up") { e.export() }, MenuEntry("Export…", shortcut: "⇧⌘E") { e.helpers.exportPage() }, .separator,
-      MenuEntry("Rename", icon: "pencil", enabled: s != nil) { [weak self] in guard let self else { return }; if self.window == nil || self.isHiddenOrHasHiddenAncestor { e.browser.toggleSlim() }; DispatchQueue.main.async { self.rename() } }, MenuEntry("Duplicate", icon: "plus.square.on.square", enabled: s != nil && e.complete) { e.duplicateFile() }, .separator,
+      MenuEntry("Rename", icon: "pencil", enabled: s != nil) { [weak self] in self?.renameSoon() }, MenuEntry("Duplicate", icon: "plus.square.on.square", enabled: s != nil && e.complete) { e.duplicateFile() }, .separator,
       MenuEntry("Show in Finder", icon: "folder", enabled: here) { if let u = s?.url { NSWorkspace.shared.activateFileViewerSelecting([u]) } }, MenuEntry("Variables…", icon: "list.bullet") { e.modes.variables() }, colors, .separator,
       MenuEntry("New design file", shortcut: "⌘N") { e.newDesign() },
       MenuEntry("New from Sketch file…") { e.newFromSketch() },
@@ -81,7 +84,7 @@ final class SlimHead: NSObject {
     NSLayoutConstraint.activate([v.heightAnchor.constraint(equalToConstant: 48), s.centerYAnchor.constraint(equalTo: v.centerYAnchor), s.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 8), s.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -pad)]); return v }
   /// Puts both over the corners of the canvas, beside it in the window like the tools.
   func attach(_ root: NSView, over c: NSView) {
-    guard left == nil else { return }; let e = editor, mark = MarkButton(); mark.open = { [weak e] v in e?.openMain(v) }; name.entries = { [weak e] in e?.fileHead.menu() ?? [] }
+    guard left == nil else { return }; let e = editor, mark = MarkButton(); mark.open = { [weak e] v in e?.openMain(v) }; name.entries = { [weak e] in e?.fileHead.menu() ?? [] }; name.rename = { [weak e] in e?.fileHead.renameSoon() }
     left = card([mark, name, Button("", icon: "sidebar.squares.leading", .ghost, help: "Expand UI (\(KeyMap.label("⇧⌘\\")))") { [weak e] in e?.browser.toggleSlim() }], 12)
     zoom.run = { [weak self, weak e] in if let self { e?.zoomMenu(from: zoom) } }; keep = Button("Export .fig", .primary, size: .large, help: "Export a new .fig file") { [weak e] in guard let e else { return }; if e.own { e.save() } else { e.export() } }
     right = card([zoom, e.playButton(), keep], 8); for v in [left!, right!] { root.addSubview(v); v.topAnchor.constraint(equalTo: c.topAnchor, constant: 12).isActive = true }

@@ -240,11 +240,11 @@ final class StylePicker: NSView, NSTextFieldDelegate {
   required init?(coder: NSCoder) { nil }
   override func draw(_ r: NSRect) { if let m = UI.symbol("magnifyingglass", 11, UI.dim) { m.paint(in: NSRect(x: 10, y: 12, width: 16, height: 17)) }; UI.line.setFill(); NSRect(x: 1, y: 40, width: bounds.width - 2, height: 1).fill() }
   private func fill() {
-    let w = FileSearch.split(input.stringValue), known = desk.lists[kind] ?? [], all = SharedStyle.rows(known.filter(\.isOwn)).compactMap { r in if case .style(let s, _) = r { return s }; return nil } + known.filter { !$0.isOwn }, l = all.filter { s in w.allSatisfy { s.name.localizedCaseInsensitiveContains($0) || StyleLook.words(s).localizedCaseInsensitiveContains($0) } }
+    let w = FileSearch.split(input.stringValue), known = desk.lists[kind] ?? [], all = SharedStyle.rows(known.filter(\.isOwn)).compactMap { r in if case .style(let s, _) = r { return s }; return nil } + known.filter { !$0.isOwn }, l = all.filter { s in w.allSatisfy { s.name.localizedCaseInsensitiveContains($0) || s.note.localizedCaseInsensitiveContains($0) || StyleLook.words(s).localizedCaseInsensitiveContains($0) } }
     let hot = box.list.hot.flatMap { lines.indices.contains($0) ? lines[$0]?.id : nil }; lines = []; heads = [:]; var last: String?
     // Under the folder names people gave them; the ones from other files come last.
     for s in l { let t = s.isOwn ? s.folder : s.folder.isEmpty ? "From other files" : "From other files · " + s.folder; if t != last { if !t.isEmpty || last != nil { heads[lines.count] = (t, ""); lines.append(nil) }; last = t }; lines.append(s) }
-    box.list.empty = !desk.ready ? "Reading the file…" : all.isEmpty ? "This file has no such styles yet." : "No style with that name."
+    box.list.empty = !desk.ready ? "Reading the file…" : all.isEmpty ? "This file has no such styles yet." : "No style with that name or description."
     box.list.below = { [weak self] i in self?.kind != .fill }; let tall: CGFloat = kind == .fill ? 28 : 46; box.list.set(lines.map { $0 == nil ? .header : .item }) { [heads] in heads[$0] != nil ? 28 : tall }
     if let i = lines.firstIndex(where: { $0 != nil && $0!.id == (w.isEmpty ? hot ?? now : hot) }) ?? (w.isEmpty ? nil : lines.firstIndex { $0 != nil }) { box.list.hot = i; box.list.show(i) }
   }

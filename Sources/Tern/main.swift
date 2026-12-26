@@ -283,18 +283,18 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
     if type == "SLICE" { let r = f.applying(parent.p.type == "CANVAS" ? .identity : parent.toPage.inverted()); act { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.createSlice(in: parent, frame: r) }; return (s, [n]) }; tool(); return }
     if type == "STAR" || type == "REGULAR_POLYGON" { drawPoints(type == "STAR", f, parent); return }
     let r = f.applying(parent.p.type == "CANVAS" ? .identity : parent.toPage.inverted()), name = ["FRAME": "Frame", "ELLIPSE": "Ellipse"][type] ?? "Rectangle"
-    land(in: parent) { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.create(type, name: g.scene.numbered(name, near: parent), in: parent, frame: r); if type == "FRAME" { try g.scene.adopt(n) } else { try rise(n, g) } }; return (s, [n]) }; tool()
+    land(in: parent) { g in var n: Node!; let s = try g.scene.recorded { n = try g.scene.create(type, name: g.scene.numbered(name, near: parent), in: parent, frame: r); if type == "FRAME" { try g.scene.adopt(n) }; try rise(n, g) }; return (s, [n]) }; tool()
   }
   /// "…or, just above the layer you currently have selected": https://help.figma.com/hc/en-us/articles/360039831974. Where a frame arranges its layers the pointer decides.
-  private func rise(_ n: Node, _ g: Engine) throws {
-    guard let p = n.parent, !p.arranges, let k = canvas.drawnOver.last(where: { $0.parent === p && $0 !== n }), let i = p.children.firstIndex(where: { $0 === k }), i + 1 < p.children.count - 1 else { return }; _ = try g.scene.move([n], into: p, at: i + 1) }
+  func rise(_ n: Node, _ g: Engine, over: [Node]? = nil) throws {
+    guard let p = n.parent, !p.arranges, let k = (over ?? canvas.drawnOver).last(where: { $0.parent === p && $0 !== n }), let i = p.children.firstIndex(where: { $0 === k }), i + 1 < p.children.count - 1 else { return }; _ = try g.scene.move([n], into: p, at: i + 1) }
   /// Where a layer's contents show in the list: nil if they are folded away. The page itself is the top level.
   func shelf(_ p: Node) -> (item: Any?, Void)? { p === canvas.page ? (nil, ()) : layers.isItemExpanded(p) ? (p, ()) : nil }
   /// Makes something new where the pointer was pressed. `at`: where, if that isn't the last place the canvas was asked about.
   func land(in home: Node, at p: CGPoint? = nil, _ f: (Engine) throws -> (Step, [Node]?)) { let q = p ?? canvas.landed; act { g in try g.scene.landed(in: home, at: q) { try f(g) } } }
   func drawLine(_ arrow: Bool, _ a: CGPoint, _ b: CGPoint, _ parent: Node) {
     let down = parent.toPage.inverted(); tool()
-    land(in: parent) { g in var n: Node!; let name = g.scene.numbered(arrow ? "Arrow" : "Line", near: parent), s = try g.scene.recorded { n = try g.scene.createLine(in: parent, from: a.applying(down), to: b.applying(down), end: arrow ? .arrow : .none); try g.scene.edit(n, .rename(name)) }; return (s, [n]) } }
+    land(in: parent) { g in var n: Node!; let name = g.scene.numbered(arrow ? "Arrow" : "Line", near: parent), s = try g.scene.recorded { n = try g.scene.createLine(in: parent, from: a.applying(down), to: b.applying(down), end: arrow ? .arrow : .none); try g.scene.edit(n, .rename(name)); try rise(n, g) }; return (s, [n]) } }
   func key(_ e: NSEvent) -> Bool {
     if e.keyCode == 48, e.modifierFlags.intersection([.command, .option, .control]) == .option, browser.showing == nil { if e.modifierFlags.contains(.shift) { window.selectPreviousKeyView(nil) } else { window.selectNextKeyView(nil) }; return true }
     if extras.toolKey(e) { return true }
@@ -717,8 +717,10 @@ final class LayerList: NSOutlineView {
   /// As wide as the widest row in view, but never narrower than the panel. While it is scrolled sideways nothing in view goes away.
   private func measure() {
     guard let c = enclosingScrollView?.contentView, c.bounds.width > 0, let col = tableColumns.first else { return }; let l = rows(in: visibleRect); var w = c.bounds.width
-    if l.length > 0 { for r in l.location..<l.location + l.length { guard let v = view(atColumn: 0, row: r, makeIfNecessary: false) as? NSTableCellView, let t = v.textField else { continue }; let tag = v.subviews.lazy.compactMap { $0 as? ModeTag }.first?.intrinsicContentSize.width ?? 0; w = max(w, start(r) + 39 + t.intrinsicContentSize.width + (tag > 0 ? tag + 8 : 0) + 60) } }
-    if c.bounds.minX > 0 { w = max(w, c.bounds.maxX) }; if abs(col.width - w) > 0.5 { col.width = w; enumerateAvailableRowViews { v, _ in (v as? LayerRow)?.sighted() } } }
+    if l.length > 0 { for r in l.location..<l.location + l.length { guard let v = view(atColumn: 0, row: r, makeIfNecessary: false) as? NSTableCellView, let t = v.textField else { continue }; let tag = v.subviews.lazy.compactMap { $0 as? ModeTag }.first?.intrinsicContentSize.width ?? 0; w = max(w, start(r) + 39 + t.intrinsicContentSize.width + (tag > 0 ? tag + 8 : 0) + max(v.subviews.first { $0.identifier == Weigher.id }?.intrinsicContentSize.width ?? 0, 0) + 60) } }
+    if c.bounds.minX > 0 { w = max(w, c.bounds.maxX) }; if abs(col.width - w) > 0.5 { col.width = w; enumerateAvailableRowViews { v, _ in (v as? LayerRow)?.sighted() } }
+    // Rows that are there already keep their old room for the name until they are told.
+    enumerateAvailableRowViews { [self] v, r in guard r >= 0, let c = v.view(atColumn: 0) as? NSView else { return }; let f = frameOfCell(atColumn: 0, row: r); if abs(c.frame.width - f.width) > 0.5 || abs(c.frame.minX - f.minX) > 0.5 { c.frame = NSRect(x: f.minX, y: c.frame.minY, width: f.width, height: c.frame.height); c.needsLayout = true } } }
   /// A layer so deep in others that nothing of its name shows is brought into view sideways too. Otherwise the names of what it is in stay in sight.
   override func scrollRowToVisible(_ r: Int) {
     guard let s = enclosingScrollView else { super.scrollRowToVisible(r); return }; let x = s.contentView.bounds.minX; super.scrollRowToVisible(r); guard r >= 0 else { return }
