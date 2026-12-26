@@ -247,8 +247,8 @@ extension Editor {
   @objc func cut(_ sender: Any?) {
     if linker.cutChosen() { return }
     guard !picked.isEmpty, let g = engine else { return }; if copyRows() { _ = removeRows(); return }
-    // Check first, so a refused cut leaves the clipboard alone.
-    do { let l = g.sync { g.scene.tops(picked) }; for n in l { if let o = g.scene.hindrance(n) { throw o } } } catch { if let r = error as? Refusal { say(r) }; return }
+    // Check first, so a refused cut leaves the clipboard alone. In an instance a layer is copied and hidden, as with Delete.
+    do { let l = g.sync { g.scene.tops(picked) }; for n in l where g.scene.obstacle(n) != .instance { if let o = g.scene.hindrance(n) { throw o } } } catch { if let r = error as? Refusal { say(r) }; return }
     if copyPicked() { deletePicked() }
   }
   private func copyPicked() -> Bool {
