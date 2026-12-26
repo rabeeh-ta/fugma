@@ -14,11 +14,13 @@ final class TextTools {
   private let cut = Segmented([.init(icon: "minus", help: "Off"), .init("A…", help: "End long text with dots")], help: "Truncate text")
   private let wrap = Segmented([.init("Auto"), .init("Balance"), .init("Pretty")], help: "Wrap style")
   private let kind = Segmented([.init(icon: "tern.line.solid", help: "Solid"), .init(icon: "tern.line.dotted", help: "Dotted"), .init(icon: "tern.line.wavy", help: "Wavy")], help: "Underline style"), skips = Segmented([.init(icon: "minus", help: "Off"), .init(icon: "checkmark", help: "On")], help: "Skip ink")
-  private let thick = Field("", numeric: false, help: "Underline thickness: pixels, or a part of the font size with %"), away = Field("", numeric: false, help: "Underline offset: pixels, or a part of the font size with %"), tint = ColorField()
+  private let thick = Field("", numeric: false, range: 0...1000, help: "Underline thickness: pixels, or a part of the font size with %"), away = Field("", numeric: false, range: -1000...1000, help: "Underline offset: pixels, or a part of the font size with %"), tint = ColorField()
   private var more: Button!, plain: Button!, underlined = false
   /// Underline details are unfolded.
   private static var unfolded = false
   private let link = Field(icon: "link", numeric: false, help: "Link to a web address"), most = Field("", range: 0...999, help: "Max lines; 0 is until the box is full"); let sample = TypeSample()
+  /// A sum about one of these numbers, for each text and each stretch that differs.
+  var sum: ((LayerNumber, @escaping (Double) -> Double) -> Void)?
   private var out: Button!, deeper: Button!, open: Button!, shapes: Button!, look: TextStyle?, goal: LinkGoal?, named = ""
   /// `styles` leaves out what a shared style can't hold.
   init(_ e: Editor, on: Bool, styles: Bool, _ f: @escaping (TextChange) -> Void) {
@@ -30,6 +32,8 @@ final class TextTools {
     wrap.pick = { f(.wrap($0)) }; kind.pick = { f(.lineKind($0)) }; skips.pick = { f(.lineSkips($0 == 1)) }; thick.placeholder = "Auto"; away.placeholder = "Auto"
     func length(_ v: Field, _ low: CGFloat, _ make: @escaping (TextStyle.Measure?) -> TextChange) { v.commit = { [weak self] t in
       let s = t.trimmingCharacters(in: .whitespaces).lowercased().replacingOccurrences(of: "px", with: ""); if s.isEmpty || s == "auto" { f(make(nil)) } else if let n = Field.evaluate(s.replacingOccurrences(of: "%", with: "")), n >= Double(low), abs(n) <= 1000 { f(make(.init(CGFloat(n), s.contains("%") ? 2 : 1))) } else { NSSound.beep(); self?.again?() } } }
+    for (v, k) in [(thick, LayerNumber.underlineThickness), (away, .underlineOffset), (most, .maxLines), (tint.alpha, .underlineOpacity)] { v.each = { [weak self] in self?.sum?(k, $0) } }
+    thick.measure = { [weak self] t in TextPanel.measure(t) { self?.look.map { Double(max(Fonts.underline($0).rounded(), 1)) } } }; away.measure = { t in TextPanel.measure(t) { 0 } }
     length(thick, 0) { .lineThickness($0) }; length(away, -1000) { .lineOffset($0) }
     func parts(_ c: NSColor) -> [CGFloat]? { c.usingColorSpace(.sRGB).map { [$0.redComponent, $0.greenComponent, $0.blueComponent, $0.alphaComponent] } }
     tint.commit = { if let q = parts($0) { f(.lineColor(q)) } }; tint.pick = { [weak self] in if let self, var q = parts($0) { q[3] = CGFloat((Double(tint.alpha.value) ?? 100) / 100); f(.lineColor(q)) } }; tint.alpha.commit = { [weak self] t in if let self, let v = Double(t), var q = parts(tint.full) { q[3] = CGFloat(v / 100); f(.lineColor(q)) } }

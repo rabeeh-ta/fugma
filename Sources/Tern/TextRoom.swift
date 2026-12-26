@@ -13,10 +13,13 @@ final class TextRoom {
   private(set) lazy var hangMarks = Setting("Hanging quotes", marks, wide: 64)
   private(set) lazy var hangLists = Setting("Hanging lists", signs, wide: 64)
   private(set) var bars: [AxisBar] = []; private var shape = ""
+  /// A sum about one of these numbers, for each text.
+  var sum: ((LayerNumber, @escaping (Double) -> Double) -> Void)?
   init(on: Bool, styles: Bool, _ f: @escaping (TextChange) -> Void) {
     send = f; self.on = on
     func wire(_ v: Field, _ c: @escaping (CGFloat) -> TextChange) { v.commit = { if let n = Double($0) { f(c(CGFloat(n))) } }; v.scrubbed = { f(c(CGFloat($0))) }; v.isEnabled = on }
     wire(gap) { .paragraphGap($0) }; wire(first) { .firstLine($0) }; wire(items) { .listGap($0) }
+    for (v, k) in [(gap, LayerNumber.paragraphSpacing), (first, .paragraphIndent), (items, .listSpacing)] { v.each = { [weak self] in self?.sum?(k, $0) } }
     marks.pick = { f(.hangMarks($0 == 1)) }; signs.pick = { f(.hangList($0 == 1)) }; marks.isEnabled = on; signs.isEnabled = on
     if !styles { gap.codes = Bound.paragraphGap; first.codes = Bound.indent } }
   var axes: [NSView] { bars }
@@ -27,13 +30,15 @@ final class TextRoom {
     func shared<T: Equatable>(_ f: (TextModel) -> T) -> Bool { let v = f(m); return others.allSatisfy { f($0) == v } }
     if !shared(\.paragraphGap) { gap.isMixed = true }; if !shared(\.indent) { first.isMixed = true }; if !shared(\.listRoom) { items.isMixed = true }; if !shared(\.hangsMarks) { marks.index = nil }; if !shared(\.hangsList) { signs.index = nil }
     let looks = m.looks(r) + others.flatMap { $0.looks(nil) }, one = looks.allSatisfy { $0.fontName == looks[0].fontName }, axes = one && on ? Fonts.axes(looks[0]) : [], now = axes.map { "\($0.tag)" }.joined(separator: " ")
-    if now != shape { shape = now; bars = axes.map { a in AxisBar(a) { [weak self] in self?.send(.axis(a.tag, $0)) } } }
+    if now != shape { shape = now; bars = axes.map { a in AxisBar(a) { [weak self] in self?.send(.axis(a.tag, $0)) } }; for (b, a) in zip(bars, axes) { b.sum = { [weak self] in self?.sum?(.axis(a.tag), $0) } } }
     for (b, a) in zip(bars, axes) { b.show(a, mixed: !looks.allSatisfy { x in x.variations.first { $0.tag == a.tag }?.value == looks[0].variations.first { $0.tag == a.tag }?.value }) } }
 }
 
 /// One axis of a font: its name and the number, and under them a bar to drag.
 final class AxisBar: NSStackView {
   private let bar: Track, number: Field; private var axis: FontAxis
+  /// A sum typed while texts differ.
+  var sum: ((@escaping (Double) -> Double) -> Void)? { didSet { number.each = sum } }
   /// The pointer came to this axis, or left.
   var pointed: ((FontAxis?) -> Void)?
   override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.filter { $0.owner === self }.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self)) }

@@ -416,6 +416,8 @@ final class PointEditor: NSView {
   /// Parts the line at a point.
   func open() { if chosenCount == 1, let k = parts.firstIndex(where: { !$0.chosen.isEmpty }) { active = k }; guard chosenCount == 1, let i = chosen.first else { editor.say(Refusal("Choose one point to open the line at")); return }; var n: Int?; change { n = $0.cut(i) }; if let n { chosen = [n]; commit() } else { editor.say(Refusal("The line already ends here")) } }
   func radius(_ r: CGFloat) { guard let g = editor.engine, chosenCount > 0 else { return }; each { if !chosen.isEmpty { try? g.scene.restyle(&shape, list, radius: max(r, 0)) } }; commit() }
+  /// The same sum for the corner of each chosen point.
+  func radius(each f: (Double) -> Double) { guard let g = editor.engine, chosenCount > 0 else { return }; each { for i in chosen.sorted() { try? g.scene.restyle(&shape, [i], radius: CGFloat(max(f(Double(shape.radius(of: i))), 0))) } }; commit() }
   func place(x: CGFloat? = nil, y: CGFloat? = nil) { if let x { place(each: { _ in Double(x) }, across: true) }; if let y { place(each: { _ in Double(y) }, across: false) } }
   func chooseAll() { if tool == .width { chooseWidths(); return }; each { chosen = Set(shape.net.points.indices) }; still.path = nil; show(); tell() }
   func choose(_ l: Set<Int>) { only(l); still.path = nil; show(); tell() }

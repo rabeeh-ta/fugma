@@ -91,6 +91,8 @@ extension Editor {
     case "Rotation": return angle(n.framed); case "Opacity": return Double(n.p.opacity ?? 1) * 100; default: return Double(n.p.radii?.max() ?? 0) } }
   func wireSums() {
     for (k, f) in fields where f.numeric { let r = f.range; f.each = { [weak self] g in self?.change { [weak self] n in guard let self else { return [] }; return edits(k, CGFloat(min(max(g(amount(of: k, n)), r.lowerBound), r.upperBound)), n) } } }
+    // Corners that differ each get their own result.
+    fields["Radius"]?.each = sums(.radius)
     status.run = { [weak self] in self?.zoomMenu() } }
   @objc func flipWhole() { Prefs.whole.toggle(); if let r = root { Toast.show(Prefs.whole ? "Snap to pixel grid is on" : "Snap to pixel grid is off", .info, in: r) } }
   /// The commands of this file and `Hands` in the menu bar.

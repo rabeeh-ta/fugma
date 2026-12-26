@@ -28,7 +28,8 @@ extension LinkMode {
     var out: [NSView] = [row("Trigger", when)]
     if l.contains(where: { $0.item.link.event.video }) { let names = Set(l.map { Self.when($0.item.link) }); out = [row("Trigger", label(names.count == 1 ? names.first! : "Mixed", 11, UI.ink)), words("\(appName) can't change \(l.count == 1 ? "this trigger. It stays" : "all of these triggers. They stay") in the file as \(l.count == 1 ? "it is" : "they are").")] }
     if alike, i.link.event == .wait { let f = Field("", icon: "clock", suffix: "ms", range: 1...600_000, help: "Delay"); f.value = Field.text(i.link.wait * 1000); if !same(\.wait) { f.value = ""; f.isMixed = true }
-      let put = { [weak self] (v: Double) in guard let self else { return }; change(picks) { _, _ in [.when(.wait, wait: v / 1000, keys: [])] } }; f.commit = { if let v = Double($0) { put(v) } }; f.scrubbed = put; out.append(row("Delay", f)) }
+      let put = { [weak self] (v: Double) in guard let self else { return }; change(picks) { _, _ in [.when(.wait, wait: v / 1000, keys: [])] } }; f.commit = { if let v = Double($0) { put(v) } }; f.scrubbed = put
+      f.each = { [weak self] g in guard let self else { return }; change(picks) { _, i in guard let w = i?.link.wait else { return [] }; return [.when(.wait, wait: g(w * 1000) / 1000, keys: [])] } }; out.append(row("Delay", f)) }
     if alike, i.link.event == .key { out.append(row("Key", keys(i.link, mixed: !same(Self.keyName)))) }
     guard l.allSatisfy({ $0.item.steps.count == i.steps.count }) else { return out + [SideLine(), row("Action", label("Mixed", 11))] + ends(l, g) + [words("These interactions have different actions. Choose fewer of them to change what they do.")] }
     for k in i.steps.indices { out.append(SideLine()); out += step(l, k, g) }
@@ -115,6 +116,7 @@ extension LinkMode {
     let t = Field("", icon: "clock", suffix: "ms", range: 1...10_000, help: "Duration"), spring = Pace.isSpring(a.curve); t.value = Field.text((a.time * 1000).rounded()); if !same({ ($0.time * 1000).rounded() }) { t.value = ""; t.isMixed = true }
     func time(_ v: Double) { put { b in let new = v / 1000; if Pace.isSpring(b.curve), b.time > 0.001 { let p = Self.spring(b), k = CGFloat(b.time / new); b.bezier = [p[0], p[1] * k * k, p[2] * k, p[3]] }; b.time = new } }
     t.commit = { if let v = Double($0) { time(v) } }; t.scrubbed = time
+    t.each = { g in put { b in let new = g((b.time * 1000).rounded()) / 1000; if Pace.isSpring(b.curve), b.time > 0.001 { let p = Self.spring(b), k = CGFloat(b.time / new); b.bezier = [p[0], p[1] * k * k, p[2] * k, p[3]] }; b.time = new } }
     let c = Dropdown(help: "Curve"); c.items = Self.curves.map(\.0); c.dividers = [8]; c.index = Self.curves.firstIndex { $0.1 == a.curve } ?? (spring ? 9 : a.curve == "EASE_IN" ? 1 : 2); c.isMixed = !same(\.curve); c.searchAbove = 20
     c.pick = { v in put { b in let name = Self.curves[v].1, own = name == "CUSTOM_CUBIC" || name == "CUSTOM_SPRING", now = b; b.curve = name
       if name.contains("SPRING") { b.bezier = own ? Self.spring(now) : Pace.springs[name] ?? Pace.springs["GENTLE_SPRING"]!; b.time = Pace.rest(b.bezier[0], b.bezier[1], b.bezier[2]) } else { b.bezier = own ? (now.bezier.count == 4 && !Pace.isSpring(now.curve) ? now.bezier : Pace.curves[now.curve] ?? Pace.curves["INOUT_CUBIC"]!) : Pace.curves[name] ?? []; if Pace.isSpring(now.curve) { b.time = 0.3 } } } }

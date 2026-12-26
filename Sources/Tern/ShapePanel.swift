@@ -78,6 +78,7 @@ extension Editor {
     let way = Segmented([.init(icon: "tern.point.corner", help: "No curve"), .init(icon: "tern.point.free", help: "No mirroring"), .init(icon: "tern.point.angle", help: "Mirror angle"), .init(icon: "tern.point.equal", help: "Mirror angle and length")], index: nil, help: "Mirroring"); way.pick = { [weak p] i in if i == 0 { p?.straight() } else { p?.curved(i - 1) } }
     let round = f("", "Corner radius", icon: "tern.corner") { [weak p] in p?.radius($0) }; h.spacing = 8; h.edgeInsets = NSEdgeInsets(top: 8, left: 16, bottom: 16, right: 40)
     let x = f("X", "X position") { [weak p] in p?.place(x: $0) }, y = f("Y", "Y position") { [weak p] in p?.place(y: $0) }; x.each = { [weak p] in p?.place(each: $0, across: true) }; y.each = { [weak p] in p?.place(each: $0, across: false) }
+    round.each = { [weak p] in p?.radius(each: $0) }
     for v in (p.tool == .erase ? [p.eraserRows()] : p.tool == .width ? [p.widthRows()] : []) + [Captioned("Position", row: Group.pair(x, y)), Captioned("Mirroring", row: way), Captioned("Corner radius", row: Group.pair(round, NSView()))] { h.addArrangedSubview(v); v.widthAnchor.constraint(equalTo: h.widthAnchor, constant: -56).isActive = true }
     return PointRows(key: key, x: x, y: y, round: round, way: way) }
   /// While points are edited the panel has only what belongs to them, and the fill and the stroke.

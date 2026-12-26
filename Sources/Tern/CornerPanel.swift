@@ -10,15 +10,15 @@ extension Editor {
 
   /// How round each corner is, and how gently corners go over into the sides.
   func cornerRows(_ l: [Node]) -> [NSView] {
-    let s = Set(l.map { Int((($0.p.smoothing ?? 0) * 100).rounded()) }), smooth = amount(icon: "tern.corner", s.count == 1 ? CGFloat(s.first!) : nil, 0...100, "Corner smoothing. 60 is what iPhone uses", suffix: "%") { .look(.smoothing($0 / 100)) }
+    let s = Set(l.map { Int((($0.p.smoothing ?? 0) * 100).rounded()) }), smooth = amount(icon: "tern.corner", s.count == 1 ? CGFloat(s.first!) : nil, 0...100, "Corner smoothing. 60 is what iPhone uses", suffix: "%", sum: .smoothing) { .look(.smoothing($0 / 100)) }
     let f = [("arrow.up.left", "Top left corner radius"), ("arrow.up.right", "Top right corner radius"), ("arrow.down.right", "Bottom right corner radius"), ("arrow.down.left", "Bottom left corner radius")].enumerated().map { i, k in
-      amount(icon: k.0, shared(l, i, radii), 0...1e5, k.1) { v in .look(.corners((0..<4).map { $0 == i ? v : nil })) } }
+      amount(icon: k.0, shared(l, i, radii), 0...1e5, k.1, sum: .corner(i)) { v in .look(.corners((0..<4).map { $0 == i ? v : nil })) } }
     for (k, x) in f.enumerated() { x.codes = Bound.corner[k] }
     return [Group.pair(f[0], f[1]), Group.pair(f[3], f[2]), Captioned("Corner smoothing", row: Group.pair(smooth, NSView()))] }
 
   /// Position and weight of the stroke, a weight for each side, `more` under them, and behind a button everything else.
   func strokeGroup(_ l: [Node], _ more: [NSView] = []) -> [NSView] {
-    let w = Set(l.flatMap(\.strokeSides)), all = amount(icon: "lineweight", w.count == 1 ? w.first : nil, 0...1000, "Stroke weight") { .strokeWeight($0) }; all.codes = Bound.strokeWidth; var ends: [Button] = [], out: [NSView] = []
+    let w = Set(l.flatMap(\.strokeSides)), all = amount(icon: "lineweight", w.count == 1 ? w.first : nil, 0...1000, "Stroke weight", sum: .stroke) { .strokeWeight($0) }; all.codes = Bound.strokeWidth; var ends: [Button] = [], out: [NSView] = []
     if hasStrokeSettings(l) { ends.append(opener("slider.horizontal.3", "Advanced stroke settings", "stroke", "Stroke settings") { [weak self] in self?.strokeSettings(l) ?? [] }) }
     let square = l.allSatisfy(\.isSquare), on = Set(l.map { $0.p.sided == true })
     if square { let b = Button("", icon: "tern.sides", .ghost, help: "Individual strokes") { [weak self] in self?.change { n in [on.contains(true) ? .strokeWeight(n.strokeSides.max() ?? 1) : .look(.sides([nil, nil, nil, nil]))] } }; b.chosen = on.contains(true); ends.append(b) }
@@ -27,7 +27,7 @@ extension Editor {
     out.append(side == nil ? Captioned("Weight", row: row) : Captioned("Position", "Weight", row: row))
     if square, on.contains(true) {
       let f = [("arrow.up.to.line", "Top stroke weight"), ("arrow.right.to.line", "Right stroke weight"), ("arrow.down.to.line", "Bottom stroke weight"), ("arrow.left.to.line", "Left stroke weight")].enumerated().map { i, k in
-        amount(icon: k.0, shared(l, i, \.strokeSides), 0...1000, k.1) { v in .look(.sides((0..<4).map { $0 == i ? v : nil })) } }
+        amount(icon: k.0, shared(l, i, \.strokeSides), 0...1000, k.1, sum: .side(i)) { v in .look(.sides((0..<4).map { $0 == i ? v : nil })) } }
       for (k, x) in f.enumerated() { x.codes = Bound.sides[k] }
       out += [Group.pair(f[3], f[1]), Group.pair(f[0], f[2])] }
     return out + more }

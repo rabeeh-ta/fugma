@@ -12,7 +12,7 @@ final class TextPanel: NSStackView {
 
   private(set) weak var editor: Editor?; private let node: Node?; private(set) var model: TextModel, range: Range<Int>?
   private let family = Dropdown(help: "Font"), style = Dropdown(help: "Font weight"), size = Field(icon: "textformat.size", range: 1...2000, help: "Font size")
-  private let line = Field(icon: "arrow.up.and.down.text.horizontal", numeric: false, help: "Line height"), tracking = Field(icon: "arrow.left.and.right.text.vertical", numeric: false, help: "Letter spacing")
+  private let line = Field(icon: "arrow.up.and.down.text.horizontal", numeric: false, range: 1...9999, help: "Line height"), tracking = Field(icon: "arrow.left.and.right.text.vertical", numeric: false, range: -999...999, help: "Letter spacing")
   private let across = Segmented([.init(icon: "text.alignleft", help: "Text align left"), .init(icon: "text.aligncenter", help: "Text align center"), .init(icon: "text.alignright", help: "Text align right")], help: "Horizontal alignment")
   private let down = Segmented([.init(icon: "arrow.up.to.line", help: "Align top"), .init(icon: "arrow.up.and.down", help: "Align middle"), .init(icon: "arrow.down.to.line", help: "Align bottom")], help: "Vertical alignment")
   /// How the layer gets its size. It stands in Layout.
@@ -44,12 +44,13 @@ final class TextPanel: NSStackView {
     gear = Button("", icon: "slider.horizontal.3", .ghost, help: "Type settings") { [weak e] in if let e, let a = e.asides["type"] { SideWindow.toggle(a, e) } }
     rows += [worn] + plainRows + (instead == nil ? [Captioned("Alignment", row: Group.row(Group.pair(across, down), gear))] + (turns ? [Captioned("Text direction", row: Group.pair(Button.cells([way]), NSView()))] : []) + [color] : [])
     let g = Group("Typography", rows, accessory: instead == nil ? e.styling(.text, nil) : nil); addArrangedSubview(g); g.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
-    do { let on = missing.isEmpty && why == nil, t = TextTools(e, on: on, styles: instead != nil) { [weak self] in self?.change($0) }, q = TextRoom(on: on, styles: instead != nil) { [weak self] in self?.change($0) }; tools = t; room = q; gear.isEnabled = on; t.again = { [weak self] in if let self { show(model, range) } } }
+    do { let on = missing.isEmpty && why == nil, t = TextTools(e, on: on, styles: instead != nil) { [weak self] in self?.change($0) }, q = TextRoom(on: on, styles: instead != nil) { [weak self] in self?.change($0) }; tools = t; room = q; t.sum = { [weak self] in self?.sum($0, $1) }; q.sum = { [weak self] in self?.sum($0, $1) }; gear.isEnabled = on; t.again = { [weak self] in if let self { show(model, range) } } }
     below.orientation = .vertical; below.spacing = 0; addArrangedSubview(below); below.widthAnchor.constraint(equalTo: widthAnchor).isActive = true; wear()
     for v in [family, style, size, line, tracking, across, down, box] as [Control] { v.isEnabled = missing.isEmpty && why == nil }
     size.options = { [weak self] in [10, 12, 14, 16, 18, 20, 24, 32, 40, 48, 64, 96].map { v in var m = MenuEntry("\(v)") { self?.change(.size(CGFloat(v))) }; if self?.instead == nil { m.tries = { self?.tryOut(.size(CGFloat(v))) } }; return m } }
     size.commit = { [weak self] in if let v = Double($0) { self?.change(.size(CGFloat(v))) } }; size.scrubbed = { [weak self] in self?.change(.size(CGFloat($0))) }
     if instead == nil { size.codes = Bound.fontSize; line.codes = Bound.line; tracking.codes = Bound.spacing }
+    count(size, .fontSize); count(line, .lineHeight); count(tracking, .letterSpacing); color.alpha.each = { [weak self] in self?.sum(.textOpacity, $0) }
     line.placeholder = "Auto"; line.commit = { [weak self] in self?.setLine($0) }; tracking.commit = { [weak self] in self?.setSpacing($0) }
     line.options = { [weak self] in [MenuEntry("Auto") { self?.change(.line(.init(100, 2))) }] + [100, 120, 140, 150, 160].map { v in MenuEntry("\(v)%") { self?.change(.line(.init(CGFloat(v) / 100, 0))) } } }
     family.custom = { [weak self, weak e] in guard let self, let e else { return [] }; FontList.look(e); let l = model.looks(range); return FontList.entries(Self.families, now: l.allSatisfy { $0.family == l[0].family } ? l[0].family : nil, file: FontList.inFile(e), tries: instead == nil ? { [weak self] in self?.tryOut(.font($0, nil)) } : nil) { [weak self] in self?.change(.font($0, nil)) } }
@@ -57,7 +58,7 @@ final class TextPanel: NSStackView {
     family.pick = { [weak self] in guard let self, Self.families.indices.contains($0) else { return }; self.change(.font(Self.families[$0], nil)) }
     style.pick = { [weak self] in guard let self, self.styles.indices.contains($0), let f = self.model.looks(self.range).first?.family else { return }; self.change(.font(f, self.styles[$0])) }
     if instead == nil {
-      let back = { [weak self] in guard let self else { return }; editor?.texting?.unchange(); editor?.hands.stop() }; for d in [family, style] { d.untry = back }; size.untry = back
+      let back = { [weak self] in guard let self else { return }; editor?.texting?.unchange(); editor?.hands.stop() }; for d in [family, style] { d.untry = back }; for f in [size, line, tracking] { f.untry = back }
       style.tries = { [weak self] in guard let self, styles.indices.contains($0), let f = model.looks(range).first?.family else { return }; tryOut(.font(f, styles[$0])) } }
     across.pick = { [weak self] in self?.change(.alignH($0)) }; down.pick = { [weak self] in self?.change(.alignV($0)) }; box.pick = { [weak self] in self?.change(.autoSize([1, 2, 0][$0])) }
     func parts(_ c: NSColor) -> [CGFloat]? { c.usingColorSpace(.sRGB).map { [$0.redComponent, $0.greenComponent, $0.blueComponent, $0.alphaComponent] } }
@@ -118,14 +119,15 @@ final class TextPanel: NSStackView {
   }
   private static func lineText(_ m: TextStyle.Measure) -> String { m.units == 2 ? (m.value == 100 ? "" : Field.text(Double(m.value)) + "%") : m.units == 1 ? Field.text(Double(m.value)) : Field.text(Double(m.value) * 100) + "%" }
   /// "24" is pixels, "140%" is times the font size, "Auto" or nothing is the font's own.
-  private func setLine(_ t: String) {
-    let s = t.trimmingCharacters(in: .whitespaces).lowercased().replacingOccurrences(of: "px", with: "")
-    if s.isEmpty || s == "auto" { change(.line(.init(100, 2))) } else if let v = Field.evaluate(s), v > 0, v < 10000 { change(.line(s.contains("%") ? .init(CGFloat(v) / 100, 0) : .init(CGFloat(v), 1))) } else { NSSound.beep(); show(model, range) }
-  }
-  private func setSpacing(_ t: String) {
-    let s = t.trimmingCharacters(in: .whitespaces).lowercased(), px = s.hasSuffix("px"), now = model.looks(range)[0].spacing.units
-    if s.isEmpty { change(.spacing(.init(0, 2))) } else if let v = Field.evaluate(s.replacingOccurrences(of: "px", with: "")), abs(v) < 1000 { change(.spacing(.init(CGFloat(v), px ? 1 : s.contains("%") ? 2 : now == 1 ? 1 : 2))) } else { NSSound.beep(); show(model, range) }
-  }
+  private func setLine(_ t: String) { if let m = Self.line(t) { change(.line(m)) } else { NSSound.beep(); show(model, range) } }
+  private func setSpacing(_ t: String) { if let m = Self.spacing(t, now: model.looks(range)[0].spacing.units) { change(.spacing(m)) } else { NSSound.beep(); show(model, range) } }
+  /// Arrow keys, dragging and sums for size, line height and letter spacing. The canvas follows each step.
+  private func count(_ f: Field, _ k: LayerNumber) {
+    f.each = { [weak self] in self?.sum(k, $0) }; switch k {
+    case .lineHeight: f.trying = { [weak self] t in if let m = Self.line(t) { self?.tryOut(.line(m)) } }
+      f.measure = { [weak self] t in Self.measure(t) { guard let self, let s = self.model.looks(self.range).first else { return nil }; return Double(Fonts.lineHeight(s.enlarged(by: self.drawn)).rounded()) } }
+    case .letterSpacing: f.trying = { [weak self] t in guard let self, let m = Self.spacing(t, now: model.looks(range)[0].spacing.units) else { return }; tryOut(.spacing(m)) }; f.measure = { t in Self.measure(t) { 0 } }
+    default: f.scrubbing = { [weak self] in self?.tryOut(.size(CGFloat($0))) } } }
   /// Shows a font, a weight or a size on the canvas while the pointer rests on it in a list: of the letters selected while typing, or of the selected texts in view.
   private func tryOut(_ c: TextChange) {
     guard let e = editor, instead == nil else { return }; if let t = e.texting { t.change(c, live: true); return }; if e.tooSoon(c, crowd.isEmpty ? [node].compactMap { $0 } : crowd.map(\.node), quiet: true) { return }

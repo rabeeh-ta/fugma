@@ -107,7 +107,8 @@ final class Hands {
   private(set) lazy var gapRow: NSStackView = { let v = NSStackView(views: [Captioned("Spacing", row: gaps)]); v.orientation = .vertical; v.alignment = .leading; for k in v.arrangedSubviews { k.widthAnchor.constraint(equalTo: v.widthAnchor).isActive = true }; v.isHidden = true; return v }()
   private func gap(_ across: Bool) -> Field {
     let f = Field(icon: across ? "arrow.left.and.right" : "arrow.up.and.down", range: -100_000...100_000, help: across ? "Horizontal spacing" : "Vertical spacing")
-    f.commit = { [weak self] t in if let v = Double(t) { self?.editor.space(CGFloat(v), across: across) } }; f.scrubbing = { [weak self] v in self?.editor.space(CGFloat(v), across: across, live: true) }; f.scrubbed = { [weak self] v in self?.editor.space(CGFloat(v), across: across) }; return f }
+    f.commit = { [weak self] t in if let v = Double(t) { self?.editor.space(CGFloat(v), across: across) } }; f.scrubbing = { [weak self] v in self?.editor.space(CGFloat(v), across: across, live: true) }; f.scrubbed = { [weak self] v in self?.editor.space(CGFloat(v), across: across) }
+    f.each = { [weak self] g in self?.editor.space(each: g, across: across) }; return f }
   /// The gaps between the selected layers, as numbers. Called with every new selection.
   func showGaps(_ loose: Bool) {
     guard loose, editor.led.count > 1, let g = editor.engine else { gapRow.isHidden = true; return }

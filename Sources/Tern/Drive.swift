@@ -89,6 +89,7 @@ final class Driver {
     case "qi", "tree", "swapin", "putin", "multi": pause = partsLine(w, line) ?? pause
     case "dev": pause = devLine(w, String(line.dropFirst(4)))
     case "limits": limitLine(w)
+    case "enter2", "dragfield", "mixed": pause = fieldLine(w, line) ?? pause
     case "dropmove", "droppress", "dropsee", "droptake", "dropspeed", "dropmake", "dropstart", "dropout": pause = dropLine(w)
     case "gifmake", "gifsee", "gifplay": pause = gifLine(w)
     case "profile", "profilegrid": pause = profileLine(w)

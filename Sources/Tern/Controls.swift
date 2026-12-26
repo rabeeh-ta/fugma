@@ -1,4 +1,5 @@
 import AppKit
+import FigCodec
 
 /// Shared hover, press, focus, disabled, tooltip and keyboard handling.
 class Control: NSControl {
@@ -294,6 +295,11 @@ final class Field: Control, NSTextFieldDelegate {
   var entered: (() -> Void)?
   /// Changes each of several different numbers in the same way.
   var each: ((@escaping (Double) -> Double) -> Void)?
+  /// For a number that has its unit in the text, such as 150% or 20: the number, and how another one is written in the same unit. With it the field takes arrow keys and dragging like any other.
+  var measure: ((String) -> (value: Double, write: (Double) -> String)?)?
+  /// The text of such a field for each step of a drag. `commit` still follows once.
+  var trying: ((String) -> Void)?
+  private var counts: Bool { numeric || measure != nil }
   var placeholder = "" { didSet { hint() } }
   /// Takes what is typed before it is read as a number. True when it was something else, like "Auto" or "8, 16".
   var special: ((String) -> Bool)?
@@ -367,18 +373,18 @@ final class Field: Control, NSTextFieldDelegate {
     else if !editing, let n = aside { let end = bounds.width - (tailed && !tight ? 20 : 6); if end - from >= need { write(n, UI.font(11), UI.dim, in: NSRect(x: from, y: 0, width: end - from, height: bounds.height), .right) } }
   }
   /// The whole label can be dragged, however long its word is.
-  private lazy var lead: CGFloat = numeric && leads ? 8 + max(16, icon == nil ? ceil(tag2.intrinsicContentSize.width) + (caption.count > 1 ? 6 : 0) : 0) : 0
+  private lazy var lead: CGFloat = counts && leads ? 8 + max(16, icon == nil ? ceil(tag2.intrinsicContentSize.width) + (caption.count > 1 ? 6 : 0) : 0) : 0
   private var grip: NSRect { NSRect(x: 0, y: 0, width: lead, height: bounds.height) }
   private var arrow: NSRect { NSRect(x: bounds.width - 22, y: 0, width: tailed ? 20 : 0, height: bounds.height) }
   /// With Option the whole field can be dragged, not only its label.
-  fileprivate var pulls: Bool { numeric && isEnabled && !named && NSEvent.modifierFlags.contains(.option) && Double(input.stringValue) != nil }
+  fileprivate var pulls: Bool { counts && isEnabled && !named && !isMixed && NSEvent.modifierFlags.contains(.option) && read(input.stringValue) != nil }
   private var keys: Any?
   /// The pointer changes when Option goes down or up over the field.
   private func listen(_ on: Bool) {
-    if let k = keys { NSEvent.removeMonitor(k); keys = nil }; guard on, numeric else { return }
+    if let k = keys { NSEvent.removeMonitor(k); keys = nil }; guard on, counts else { return }
     keys = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] e in guard let self, let w = self.window else { return e }; w.invalidateCursorRects(for: self); w.invalidateCursorRects(for: self.input); if self.pulls { NSCursor.resizeLeftRight.set() } else if self.input.frame.contains(self.convert(w.mouseLocationOutsideOfEventStream, from: nil)) { NSCursor.iBeam.set() }; return e } }
   deinit { if let k = keys { NSEvent.removeMonitor(k) } }
-  override func resetCursorRects() { if pulls { addCursorRect(bounds, cursor: .resizeLeftRight); return }; if isEnabled, numeric { addCursorRect(grip, cursor: .resizeLeftRight) }; if options != nil { addCursorRect(arrow, cursor: .arrow) } }
+  override func resetCursorRects() { if pulls { addCursorRect(bounds, cursor: .resizeLeftRight); return }; if isEnabled, counts { addCursorRect(grip, cursor: .resizeLeftRight) }; if options != nil { addCursorRect(arrow, cursor: .arrow) } }
   override func hitTest(_ p: NSPoint) -> NSView? { let q = convert(p, from: superview); return bounds.contains(q) && (grip.contains(q) || arrow.contains(q) || named && chip.contains(q) || pulls) ? self : super.hitTest(p) }
   static func text(_ v: Double) -> String { let r = (v * 100).rounded() / 100; return r == r.rounded() && abs(r) < 1e15 ? String(Int(r)) : String(r) }
   private func clamp(_ v: Double) -> Double { min(max(v, range.lowerBound), range.upperBound) }
@@ -393,52 +399,26 @@ final class Field: Control, NSTextFieldDelegate {
     if named, chip.contains(p) { show(); return }
     if grip.contains(p), editing { window?.makeFirstResponder(nil) }
     let hold = e.modifierFlags.contains(.option); if hold, editing { window?.makeFirstResponder(nil) }
-    guard numeric, grip.contains(p) || hold, let start = Double(input.stringValue), let w = window else { window?.makeFirstResponder(input); return }
-    window?.makeFirstResponder(nil); pressed = true; defer { pressed = false }
+    guard counts, grip.contains(p) || hold, !isMixed, let (start, write) = read(input.stringValue), let w = window else { window?.makeFirstResponder(input); return }
+    window?.makeFirstResponder(nil); pressed = true; defer { pressed = false }; let first = input.stringValue
     var at = w.convertPoint(toScreen: e.locationInWindow), v = start, moved = false, told = -1; let all = w.screen?.frame ?? w.frame
     var s = Scrub(start, at: at.y, above: all.maxY - at.y, below: at.y - all.minY); defer { if told >= 0 { Toast.clear() } }
     while let n = w.nextEvent(matching: [.leftMouseDragged, .leftMouseUp, .keyDown]) {
-      if n.type == .keyDown { if n.keyCode == 53 { input.stringValue = Self.text(start); if moved { scrubbing?(start) }; return }; continue }     // Escape puts it back
+      if n.type == .keyDown { if n.keyCode == 53 { input.stringValue = first; if moved { if let untry { untry() } else { show(trial: start, first) } }; return }; continue }     // Escape puts it back
       // At the edge of the screen the pointer stands still, but the mouse goes on.
       let q = w.convertPoint(toScreen: n.locationInWindow), dx = q.x == at.x && n.type == .leftMouseDragged && (q.x <= all.minX + 1 || q.x >= all.maxX - 2) ? n.deltaX : q.x - at.x; at = q
-      NSCursor.resizeLeftRight.set(); let was = v; v = clamp(s.move(dx, y: q.y, step: n.modifierFlags.contains(.shift) ? Prefs.step : Prefs.small)); input.stringValue = Self.text(v); if v != was { moved = true; scrubbing?(v) }
+      NSCursor.resizeLeftRight.set(); let was = v; v = clamp(s.move(dx, y: q.y, step: n.modifierFlags.contains(.shift) ? Prefs.step : Prefs.small)); input.stringValue = v == start ? first : write(v); if v != was { moved = true; show(trial: v, input.stringValue) }
       if moved, n.type == .leftMouseDragged, s.speed != told, let host = (w.parent ?? w).stage { told = s.speed; Toast.show("Scrubbing speed: \(Scrub.speeds[told].name)", .info, in: host, stay: 60) }
-      if n.type == .leftMouseUp { if v != start { let k = Editor.refusals; scrubbed(v); if k != Editor.refusals { input.stringValue = Self.text(start) } } else if !moved { tapped?(); w.makeFirstResponder(input) }; return } }
+      if n.type == .leftMouseUp { if v != start { let k = Editor.refusals; if measure != nil { commit(input.stringValue) } else { scrubbed(v) }; if k != Editor.refusals { input.stringValue = first } } else if !moved { tapped?(); w.makeFirstResponder(input) }; return } }
   }
   override func mouseUp(with e: NSEvent) { if open { super.mouseUp(with: e) } }
-  /// What people type or paste around a number: 1,440 or 24 px or 3 × 8.
-  private static func plain(_ s: String) -> String {
-    var t = s.lowercased().filter { !$0.isWhitespace }
-    if t.range(of: "^-?[1-9][0-9]{0,2}(,[0-9]{3})+(\\.[0-9]+)?$", options: .regularExpression) != nil { t = t.replacingOccurrences(of: ",", with: "") }
-    for (a, b) in [("px", ""), ("pt", ""), ("ms", ""), ("%", ""), ("°", ""), ("×", "*"), ("÷", "/"), ("−", "-"), (",", ".")] { t = t.replacingOccurrences(of: a, with: b) }
-    return t }
-  /// + - * / ^ and brackets, parsed here so stray input can never crash the app. `x` is the number that stands there now; between two numbers it means times.
-  static func evaluate(_ s: String, x: Double? = nil) -> Double? {
-    let c = Array(plain(s)); var i = 0, depth = 0
-    func atom() -> Double? {
-      depth += 1; defer { depth -= 1 }; guard i < c.count, depth < 50 else { return nil }
-      if c[i] == "(" { i += 1; guard let v = sum(), i < c.count, c[i] == ")" else { return nil }; i += 1; return v }
-      if c[i] == "x" { i += 1; return x }
-      let s = i; while i < c.count, c[i].isNumber || c[i] == "." { i += 1 }; return Double(String(c[s..<i]))
-    }
-    func signed() -> Double? {
-      depth += 1; defer { depth -= 1 }; guard i < c.count, depth < 50 else { return nil }
-      if c[i] == "-" { i += 1; return signed().map { -$0 } }; if c[i] == "+" { i += 1; return signed() }
-      guard let v = atom() else { return nil }; guard i < c.count, c[i] == "^" else { return v }; i += 1; return signed().map { pow(v, $0) }
-    }
-    func product() -> Double? {
-      guard var v = signed() else { return nil }
-      while i < c.count, "*/x".contains(c[i]) { let m = c[i]
-        if m == "x", i + 1 == c.count || !(c[i + 1].isNumber || "(.x".contains(c[i + 1])) { guard let x else { return nil }; i += 1; v *= x; continue }     // 2x: twice what stands there
-        i += 1; guard let r = signed() else { return nil }; v = m == "/" ? v / r : v * r }
-      return v }
-    func sum() -> Double? { guard var v = product() else { return nil }; while i < c.count, c[i] == "+" || c[i] == "-" { let p = c[i] == "+"; i += 1; guard let r = product() else { return nil }; v += p ? r : -r }; return v }
-    guard let v = sum(), i == c.count, v.isFinite else { return nil }; return v
-  }
-  /// What was typed as a sum about the number that stands there: *2, /3 and ^2 begin with it, and so does +10 where layers differ. "Mixed" is each one's own.
-  static func sum(_ s: String, mixed: Bool) -> String? {
-    var t = plain(s); if t.hasPrefix("mixed") { t = "x" + t.dropFirst(5) }; if let c = t.first, (mixed ? "+*/^" : "*/^").contains(c) { t = "x" + t }
-    return evaluate(t, x: 1.5) != nil && evaluate(t) == nil ? t : nil }
+  /// Sums are worked out in the engine, see `FieldSum`.
+  static func evaluate(_ s: String, x: Double? = nil) -> Double? { FieldSum.evaluate(s, x: x) }
+  static func sum(_ s: String, mixed: Bool) -> String? { FieldSum.about(s, mixed: mixed) }
+  /// The number in a text, and how another one is written in its place.
+  private func read(_ s: String) -> (value: Double, write: (Double) -> String)? { if let measure { return measure(s) }; return numeric ? Self.evaluate(s).map { ($0, Self.text) } : nil }
+  /// Shows a number while it is dragged or stepped.
+  private func show(trial v: Double, _ t: String) { if measure != nil { trying?(t) } else { scrubbing?(v) } }
   func controlTextDidBeginEditing(_ n: Notification) { begin() }
   private func begin() { if !editing { original = input.stringValue; editing = true; cancelled = false; stepped = false } }
   /// Where the caret was when the keyboard went elsewhere.
@@ -447,15 +427,25 @@ final class Field: Control, NSTextFieldDelegate {
   func insert(_ s: String) {
     let at = min(editing ? input.currentEditor().map { NSMaxRange($0.selectedRange) } ?? .max : caret ?? .max, (input.stringValue as NSString).length); window?.makeFirstResponder(input)
     guard let t = input.currentEditor() as? NSTextView else { return }; let r = NSRange(location: at, length: 0); t.setSelectedRange(r); t.insertText(s, replacementRange: r) }
+  /// For tests: types a text over what stands there and leaves the field.
+  func enter(_ s: String) { window?.makeFirstResponder(input); guard let t = input.currentEditor() as? NSTextView else { return }; t.selectAll(nil); t.insertText(s, replacementRange: NSRange(location: 0, length: (t.string as NSString).length)); window?.makeFirstResponder(nil) }
+  /// For tests: what a drag over so many steps does, in ten parts. nil when the field can't be dragged. `hold` doesn't let go.
+  func drag(by d: Double, hold: Bool = false) -> String? {
+    guard counts, isEnabled, !isMixed, let (start, write) = read(input.stringValue) else { return nil }; let first = input.stringValue, to = clamp(start + d)
+    for i in 1...10 { let v = i == 10 ? to : clamp((start + d * Double(i) / 10).rounded()); input.stringValue = v == start ? first : write(v); show(trial: v, input.stringValue) }; if hold { return input.stringValue }
+    let k = Editor.refusals; if measure != nil { commit(input.stringValue) } else { scrubbed(to) }; if k != Editor.refusals { input.stringValue = first }; return input.stringValue }
   func controlTextDidEndEditing(_ n: Notification) {
     caret = (n.userInfo?["NSFieldEditor"] as? NSText).map { NSMaxRange($0.selectedRange) }
     let was = editing, sent = Double(original); editing = false; var kept = false
-    defer { if stepped, !kept, let o = sent { scrubbing?(o) }; stepped = false }     // nothing changed after all, so the design goes back
+    defer { if stepped, !kept, sent != nil || measure != nil { if let untry { untry() } else { show(trial: sent ?? 0, original) } }; stepped = false }     // nothing changed after all, so the design goes back
     guard was, !cancelled else { if was { let t = input.stringValue != original; input.stringValue = original; if t { typed?(original) } }; return }
     guard input.stringValue != original else { return }
     if special?(input.stringValue) == true { isMixed = false; kept = true; return }
-    // +10, *2 or /3 on layers that differ goes for each of them; 50% is half of what was there.
-    if numeric, isMixed, let each, let t = Self.sum(input.stringValue, mixed: true) { input.stringValue = ""; kept = true; each { Self.evaluate(t, x: $0) ?? $0 }; return }
+    // +10, *2 or 50% on layers that differ goes for each of them. A field that can't do that changes nothing: one number for all of them is not what was asked for.
+    if counts, isMixed, let t = FieldSum.about(input.stringValue, mixed: true, share: numeric && suffix != "%") {
+      guard let each else { input.stringValue = original; NSSound.beep(); return }
+      let r = range; input.stringValue = ""; kept = true; each { min(max(Self.evaluate(t, x: $0) ?? $0, r.lowerBound), r.upperBound) }; return }
+    if measure != nil, !isMixed, let t = Self.sum(input.stringValue, mixed: false), let (o, write) = read(original), let v = Self.evaluate(t, x: o) { input.stringValue = write(clamp(v)) }
     if numeric, !isMixed, let o = sent, let t = Self.sum(input.stringValue, mixed: false), let v = Self.evaluate(t, x: o) { input.stringValue = Self.text(clamp(v)) }
     if numeric, suffix != "%", input.stringValue.trimmingCharacters(in: .whitespaces).hasSuffix("%"), let o = sent, let v = Self.evaluate(input.stringValue) { input.stringValue = Self.text(clamp(o * v / 100)) }
     if numeric { guard let v = Self.evaluate(input.stringValue) else { input.stringValue = original; if !isMixed { NSSound.beep() }; return }
@@ -470,10 +460,10 @@ final class Field: Control, NSTextFieldDelegate {
     if s == #selector(insertTab(_:)) || s == #selector(insertBacktab(_:)) { window?.leave(input, s == #selector(insertTab(_:)) ? 1 : -1); return true }
     if s == #selector(insertTabIgnoringFieldEditor(_:)) { window?.walk(NSApp.currentEvent?.modifierFlags.contains(.shift) == true ? -1 : 1); return true }
     if options != nil, let e = NSApp.currentEvent, e.type == .keyDown, e.keyCode == 125, e.modifierFlags.contains(.option) { show(); return true }
-    guard numeric, s == #selector(moveUp(_:)) || s == #selector(moveDown(_:)) || s == #selector(moveUpAndModifySelection(_:)) || s == #selector(moveDownAndModifySelection(_:)), special == nil || !t.string.contains(","), let v = Self.evaluate(t.string) else { return false }
+    guard counts, !(isMixed && t.string.isEmpty), s == #selector(moveUp(_:)) || s == #selector(moveDown(_:)) || s == #selector(moveUpAndModifySelection(_:)) || s == #selector(moveDownAndModifySelection(_:)), special == nil || !t.string.contains(","), let (v, write) = read(t.string) else { return false }
     begin(); let up = s == #selector(moveUp(_:)) || s == #selector(moveUpAndModifySelection(_:)), big = s == #selector(moveUpAndModifySelection(_:)) || s == #selector(moveDownAndModifySelection(_:))
-    let to = clamp(v + (up ? 1 : -1) * (big ? Prefs.step : Prefs.small)); t.string = Self.text(to); t.selectAll(nil)
-    if let f = scrubbing, Double(original) != nil { stepped = true; f(to) }     // the design follows; it is recorded once, when the field is left
+    let to = clamp(v + (up ? 1 : -1) * (big ? Prefs.step : Prefs.small)); t.string = write(to); t.selectAll(nil)
+    if measure != nil ? trying != nil : scrubbing != nil && Double(original) != nil { stepped = true; show(trial: to, t.string) }     // the design follows; it is recorded once, when the field is left
     return true
   }
 }

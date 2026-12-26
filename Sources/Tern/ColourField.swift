@@ -83,6 +83,9 @@ final class ColorField: NSStackView {
     hex.commit = { [weak self] s in guard let self else { return }; let old = self.full, k = Editor.refusals; defer { if k != Editor.refusals { self.show(old) } }
       if let c = Self.deep(s) { self.show(c); if let f = self.commit { f(c) } else { self.pick(c.withAlphaComponent(1)); self.alpha.commit(self.alpha.value) } }
       else if let c = Self.parse(s) { self.swatch.color = c; self.hex.value = Self.hex(c); self.pick(c) } else { self.hex.value = self.swatch.color.map(Self.hex) ?? ""; NSSound.beep() } }
+    // An opacity that is dragged or stepped shows at once, and is one change in the end, wherever this row stands.
+    alpha.scrubbing = { [weak self] v in guard let self, let c = swatch.color else { return }; swatch.needsDisplay = true; preview?(c.withAlphaComponent(CGFloat(v / 100))) }
+    alpha.scrubbed = { [weak self] v in self?.swatch.needsDisplay = true; self?.alpha.commit(Field.text(v)) }
     swatch.owner = self; name.open = { [weak self] in self?.swatch.open(library: true) }
   }
   required init?(coder: NSCoder) { nil }

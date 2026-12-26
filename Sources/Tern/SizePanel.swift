@@ -32,8 +32,9 @@ final class HoldBox: Control {
 
 extension Editor {
   /// A number for all selected layers that is drawn while it is dragged and recorded once.
-  func amount(_ caption: String = "", icon: String? = nil, _ v: CGFloat?, _ range: ClosedRange<Double>, _ help: String, suffix: String = "", _ e: @escaping (CGFloat) -> Edit) -> Field {
+  func amount(_ caption: String = "", icon: String? = nil, _ v: CGFloat?, _ range: ClosedRange<Double>, _ help: String, suffix: String = "", sum k: LayerNumber? = nil, _ e: @escaping (CGFloat) -> Edit) -> Field {
     let f = Field(caption, icon: icon, suffix: suffix, range: range, help: help); if let v { f.value = Field.text(Double(v)) } else { f.isMixed = true }
+    if let k { f.each = sums(k) }
     f.commit = { [weak self] t in if let v = Double(t) { self?.change { _ in [e(CGFloat(v))] } } }; f.scrubbing = { [weak self] v in guard let self, let n = canvas.selected else { return }; tryOut(n, [e(CGFloat(v))]) }; f.scrubbed = { [weak self] v in self?.change { _ in [e(CGFloat(v))] } }; return f }
   private func same<T: Equatable>(_ l: [Node], _ f: (Node) -> T) -> T? { let a = f(l[0]); return l.allSatisfy { f($0) == a } ? a : nil }
 
@@ -53,6 +54,8 @@ extension Editor {
     if let d, d.count > 2 {
       let f = Field("", numeric: false, help: "Lengths of dashes and gaps"); f.value = d.map { Field.text(Double($0)) }.joined(separator: ", ")
       f.commit = { [weak self] t in let v = t.split(whereSeparator: { ", ".contains($0) }).compactMap { Double($0).map { CGFloat($0) } }; self?.change { _ in [.look(.dash(v))] } }; out.append(Setting("Dashes", f, wide: 128))
+    } else if d == nil {     // each keeps what isn't typed over
+      out += [Setting("Dash", shared(.dash, l, 0...1000, "Length of a dash. 0 is a solid line"), wide: 128), Setting("Gap", shared(.gap, l, 0...1000, "Gap between dashes"), wide: 128)]
     } else {
       let on = d?.first ?? 0, off = (d?.count ?? 0) > 1 ? d![1] : on
       let a = amount(icon: nil, d == nil ? nil : on, 0...1000, "Length of a dash. 0 is a solid line") { .look(.dash($0 > 0 ? [$0, off > 0 ? off : $0] : [])) }
