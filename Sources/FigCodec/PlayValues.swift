@@ -69,8 +69,10 @@ extension Stage {
     /// Where something looks different now.
     public var areas: [CGRect] = [] }
   /// The same screen with other values, on the same page: states, scrolled frames and what is open over it stay as they are. The layers are other ones.
-  public func again(_ v: PlayValues?) throws -> Remade {
-    let new = try Stage(after: self, v); var out = Remade(stage: new)
+  public func again(_ v: PlayValues?) throws -> Remade { try again(v, room: room) }
+  /// The same for a window of another size, see `Responsive.swift`.
+  public func again(_ v: PlayValues?, room r: CGSize?) throws -> Remade {
+    let new = try Stage(after: self, v, r); var out = Remade(stage: new)
     /// The names that lead to each copy in another state and to each scrolled frame, by the frame they are in.
     let tops = [screen] + over.map(\.node); func way(_ n: Node) -> (top: Int, steps: [PlayMemory.Step])? { for (k, t) in tops.enumerated() where PlayMemory.within(n, t) { return PlayMemory.steps(n, from: t).map { (k, $0) } }; return nil }
     let states = turned.compactMap { n in way(n).flatMap { w in state(n).map { (w.top, w.steps, $0) } } }.sorted { $0.1.count < $1.1.count }, slid = moved.compactMap { m in way(m.node).map { ($0.top, $0.steps, m.at) } }

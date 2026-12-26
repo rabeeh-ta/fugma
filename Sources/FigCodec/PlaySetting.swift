@@ -4,6 +4,8 @@ import Foundation
 /// What a page says about how its prototypes are played.
 public struct PlaySetting { public enum Device: Int { case none, preset, custom, presentation }
   public var device = Device.none, size: CGSize?
+  /// Figma's name for the device, and whether it lies on its side.
+  public var identifier = "", turned = false
   /// Every frame has the shape of a slide, 16 to 9.
   public var wide = false
   /// The color around the screens, if the page has one of its own. Red, green, blue and how much it covers.
@@ -19,6 +21,7 @@ extension Scene {
   public func playSetting(_ page: Int) -> PlaySetting {
     var s = PlaySetting(); let i = pages[page]; if let c = (try? own(i)["prototypeBackgroundColor"]).flatMap({ d in try? read(d) { try $0.color() } }), c.count == 4 { s.ground = c }
     if let d = try? own(i)["prototypeDevice"], let f = try? fields("PrototypeDevice", d) {
-      s.device = f["type"].flatMap { d in try? read(d) { try $0.varuint() } }.flatMap(PlaySetting.Device.init) ?? .none; s.size = f["size"].flatMap { d in try? read(d) { try $0.point() } }.map { CGSize(width: $0.x, height: $0.y) } }
+      s.device = f["type"].flatMap { d in try? read(d) { try $0.varuint() } }.flatMap(PlaySetting.Device.init) ?? .none; s.size = f["size"].flatMap { d in try? read(d) { try $0.point() } }.map { CGSize(width: $0.x, height: $0.y) }
+      s.identifier = f["presetIdentifier"].flatMap { d in try? read(d) { try $0.string() } } ?? ""; s.turned = f["rotation"].flatMap { d in try? read(d) { try $0.varuint() } } == 1 }
     let l = screens(i).compactMap { try? load($0).size }; s.wide = !l.isEmpty && l.allSatisfy { $0.height > 0 && abs($0.width / $0.height - 16 / 9) < 0.01 }; return s }
 }

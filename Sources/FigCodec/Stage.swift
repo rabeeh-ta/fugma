@@ -12,6 +12,8 @@ public final class Stage {
   public internal(set) var screen: Node
   /// What the prototype changed when this was made. Other values need another stage, see `again`.
   public let values: PlayValues?
+  /// The window the screen is laid out for, when it follows that. nil: as large as in the design.
+  public let room: CGSize?
   public let index: Int
   var shows: [Key: GUID] = [:]
   /// States that come from the stage before, of copies that weren't there when this one was made. What a variable decides may be another by now, so of these only the rest counts.
@@ -29,14 +31,14 @@ public final class Stage {
   private let tables = NSLock(); private func alone<T>(_ f: () throws -> T) rethrows -> T { tables.lock(); defer { tables.unlock() }; return try f() }
   final class Weak { weak var node: Node?; init(_ n: Node) { node = n } }
 
-  public init(_ s: Scene, screen i: Int, ground: Int, values v: PlayValues? = nil) throws {
-    scene = s; index = i; values = v; page = Node(try s.load(ground), ground); screen = page
+  public init(_ s: Scene, screen i: Int, ground: Int, values v: PlayValues? = nil, room r: CGSize? = nil) throws {
+    scene = s; index = i; values = v; room = r; page = Node(try s.load(ground), ground); screen = page
     let n = try s.build(i, [], 1, self); var t = n.p.transform ?? .identity; let f = CGRect(origin: .zero, size: n.p.size ?? .zero).applying(t); t.tx -= f.minX; t.ty -= f.minY
-    n.p.transform = t; n.p.visible = true; screen = n; page.children = [n]; s.modes.settle(n, played: v != nil)
+    n.p.transform = t; n.p.visible = true; screen = n; page.children = [n]; s.modes.settle(n, played: v != nil); fit()
   }
   /// The same as another one, with other values. Its layers go on the page with `seat`, then they are brought to the states they were in, see `again`.
-  init(after o: Stage, _ v: PlayValues?) throws {
-    scene = o.scene; index = o.index; page = o.page; screen = o.page; values = v; lent = o.lent; let s = scene
+  init(after o: Stage, _ v: PlayValues?, _ r: CGSize?) throws {
+    scene = o.scene; index = o.index; page = o.page; screen = o.page; values = v; room = r; lent = o.lent; let s = scene
     // Copies that aren't there now would come back in the state they were in.
     for (k, g) in o.shows where o.copy(k) == nil { shows[k] = g; from[k] = o.from[k]; brought.insert(k) }
     let n = try s.build(index, [], 1, self); var t = n.p.transform ?? .identity; let f = CGRect(origin: .zero, size: n.p.size ?? .zero).applying(t); t.tx -= f.minX; t.ty -= f.minY; n.p.transform = t; n.p.visible = true; s.modes.settle(n, played: v != nil)
@@ -45,7 +47,7 @@ public final class Stage {
       let a = q.node.pageFrame, z = k.p.size ?? .zero, place = Int((try? s.own(q.index)["overlayPositionType"].map { try s.read($0) { try $0.varuint() } } ?? 0) ?? 0)
       let x = [0, 2, 5].contains(place) ? a.midX - z.width / 2 : [3, 6].contains(place) ? a.maxX - z.width : a.minX, y = place == 0 ? a.midY - z.height / 2 : [4, 5, 6].contains(place) ? a.maxY - z.height : a.minY
       k.p.transform = CGAffineTransform(translationX: z == a.size ? a.minX : x.rounded(), y: z == a.size ? a.minY : y.rounded()); l.append(Over(node: k, veil: q.veil, closes: q.closes, index: q.index)) }
-    screen = n; over = l }
+    screen = n; over = l; fit() }
   /// Takes the place of the one before on the page.
   func seat() { for k in page.children { k.parent = nil }; page.children = [screen] + over.flatMap { [$0.veil, $0.node].compactMap { $0 } } }
   /// Layers that stay while the whole screen scrolls are as far along as they were, and so are those that stick.
