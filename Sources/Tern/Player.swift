@@ -205,19 +205,22 @@ final class Player: NSView {
   private func mark(_ n: Node) -> Mark { let m = Mark(key: now.stage.key(n), node: n); if m.key == nil { marks.add(m) }; return m }
   private func layer(_ m: Mark) -> Node? { if let k = m.key { return now.stage.copy(k) }; return m.node.flatMap { now.stage.holds($0) ? $0 : nil } }
   @discardableResult private func show(_ m: Node, _ to: Int, _ a: Link.Action? = nil) -> Bool {
-    let s = now!, t = Date(); var plan: PlayMotion.Plan?; let done: (node: Node, area: CGRect)? = engine.sync { plan = motion.before(s, m, a); guard var r = (try? s.stage.change(m, to, a)) ?? nil else { return nil }; if a?.resetsStates != true { r.area = r.area.union(memory.inside(s.stage, r.node)) }; return r }; guard let r = done else { return false }
+    let s = now!, t = Date(); var plan: PlayMotion.Plan?; let done: (node: Node, area: CGRect)? = engine.sync { plan = motion.before(s, m, a); guard var r = (try? s.stage.change(m, to, a)) ?? nil else { return nil }; if a?.resetsStates != true { r.area = r.area.union(memory.inside(s.stage, r.node)) }; if !r.area.isNull { r.area = engine.painter.affected(r.area) }; return r }; guard let r = done else { return false }
     s.canvas.only = CGRect(origin: .zero, size: s.stage.size); motion.change(s, r.area, plan); stateTimes.append(Date().timeIntervalSince(t) * 1000)
     gifs.changed()
     // What can be used in the new state, and its timers, such as a turning wheel. The layers it replaced are gone.
     s.spots.removeAll { $0.node.map { !s.stage.holds($0) } ?? true }
     let late: CGRect = engine.sync { var n = 0, stuck = false; func go(_ k: Node) { n += 1; guard n < 200, k.p.visible != false else { return }; stuck = s.stage.learn(k) || stuck; let l = s.stage.links(k); if let q = spot(k, s) { s.spots.append(q) }; if l.contains(where: { $0.event == .wait }) { arm(k, l, s, again: true) }; for c in k.children { go(c) } }; go(r.node); return stuck ? s.stage.stick() : .null }
-    if !late.isNull { s.canvas.invalidate(late) }; return true }
+    redraw(s, [late]); return true }
   /// Those that wait since this screen came, so that none is started twice when the screen is looked through again.
   private var armed: [(mark: Mark, state: Int?)] = []
   private func arm(_ n: Node?, _ links: [Link], _ s: Screen, again: Bool = false) {
     guard let n, s === now else { return }; if !again, links.contains(where: { $0.event == .wait }) { let m = mark(n), state = s.stage.state(n); if armed.contains(where: { $0.mark.same(m) && $0.state == state }) { return }; armed.append((m, state)) }
     for l in links where l.event == .wait { let m = mark(n), state = s.stage.state(n); waits.removeAll { !$0.isValid }; guard waits.count < 200 else { return }
       waits.append(Timer.scheduledTimer(withTimeInterval: max(l.wait, 0.05), repeats: false) { [weak self] _ in guard let self, self.now === s, let k = self.layer(m), s.stage.state(k) == state else { return }; self.run(l, k) }) } }
+  /// Draws these places again, with whatever blurs what is under it.
+  private func redraw(_ s: Screen, _ l: [CGRect]) { let l = l.filter { !$0.isNull }; if !l.isEmpty { s.canvas.invalidate(engine.sync { engine.painter.affected(l) }) } }
+
   // MARK: Variables
   /// Other values from now on. The screen follows with the next step that needs its layers, or at the end of the list.
   private func take(_ v: PlayValues) { values = v; if !plays { plays = true; engine.sync { engine.scene.modes.play(true) } } }
@@ -227,7 +230,7 @@ final class Player: NSView {
   private func renew() { guard now.stage.values !== values else { return }; if motion.isBusy { motion.later { [weak self] in self?.renew() } } else { renew(now) } }
   /// Makes the layers of a screen again for what the variables are worth now. States, scrolled frames, what is open over it, the pointer and the timers stay as they are.
   private func renew(_ s: Screen) {
-    let t = CACurrentMediaTime(); guard s.stage.values !== values, let r = engine.sync({ try? s.stage.again(values) }) else { return }
+    let t = CACurrentMediaTime(); guard s.stage.values !== values, let r = engine.sync({ () -> Stage.Remade? in guard var r = try? s.stage.again(values) else { return nil }; r.areas = engine.painter.affected(r.areas.filter { !$0.isNull }); return r }) else { return }
     s.former = s.stage; s.stage = r.stage; s.turn += 1; motion.moved(); s.canvas.only = CGRect(origin: .zero, size: r.stage.size)
     for m in marks.allObjects { if let n = m.node, let h = r.heirs[ObjectIdentifier(n)] { m.node = h } }
     if s === now { if s.walked { engine.sync { s.spots = s.spots.compactMap { q in q.node.flatMap { r.heirs[ObjectIdentifier($0)] }.flatMap { spot($0, s) } }; var n = 0, known = Set(s.spots.compactMap { $0.node.map(ObjectIdentifier.init) })
@@ -240,15 +243,16 @@ final class Player: NSView {
   /// Does one link. True when something happened.
   @discardableResult func run(_ l: Link, _ n: Node) -> Bool { run(l, n, l.actions[...]) }
   /// Its steps one after the other, the whole list, also after one that leads to another screen. A step that moves something is over before the next one begins, as in Figma.
-  private func run(_ l: Link, _ n: Node, _ list: ArraySlice<Link.Action>) -> Bool {
-    var did = false; let home = now!, me = mark(n); defer { renew() }
+  /// `from`: the screen and the layer it began on, when these are the actions of a condition in it.
+  private func run(_ l: Link, _ n: Node, _ list: ArraySlice<Link.Action>, from: (screen: Screen, mark: Mark)? = nil) -> Bool {
+    var did = false; let home = from?.screen ?? now!, me = from?.mark ?? mark(n); defer { renew() }
     // The layer as it is now: a step before may have made the screen again.
     var here: Node { now === home ? layer(me) ?? n : me.node ?? n }
     for (i, a) in Swift.zip(list.indices, list) {
       switch a.kind {
       case .set(let g, let v): did = true; if let x = engine.sync({ home.stage.set(g, to: v, at: here, values) }) { take(x) }; continue
       case .mode(let g, let m): did = true; if let x = engine.sync({ home.stage.choose(m, for: g, values) }) { take(x) }; continue
-      case .when(let l2): let l1 = engine.sync { home.stage.chosen(l2, at: here, values) }; story += "condition: \(l1.count) of \(l2.map(\.actions.count))\n"; guard !l1.isEmpty else { did = true; continue }; _ = run(l, here, (l1 + list[(i + 1)...])[...]); return true
+      case .when(let l2): let l1 = engine.sync { home.stage.chosen(l2, at: here, values) }; story += "condition: \(l1.count) of \(l2.map(\.actions.count))\n"; guard !l1.isEmpty else { did = true; continue }; _ = run(l, here, (l1 + list[(i + 1)...])[...], from: (home, me)); return true
       case .state: renew(); guard now === home, let to = a.target, let c = engine.sync({ self.holder(here, to) }), now.stage.state(c) != to else { continue }
         let m = mark(c), was = now.stage.state(c)!; guard show(c, to, a) else { continue }; story += "state \(l.event)\n"; tell(m, was)
         if l.event == .hover { hovering.append(Held(mark: m, back: was, to: to, how: a)) } else if l.event == .press { pressing.append(Held(mark: m, back: was, to: to, how: a)) } else if let c = layer(m) { engine.sync { memory.forget(now.stage, in: c, places: a.resetsPlaces, states: a.resetsStates); memory.note(now.stage, c, to, byHand: l.event != .wait) } }
@@ -258,7 +262,7 @@ final class Player: NSView {
         if case .swap = a.kind, s.stage.over.isEmpty { if let i = landing(t) { go(i, a, remember: false) }; break }
         let from = s === home ? here : nil
         let takes = PlayMemory.Takes(a), r: CGRect? = engine.sync { let modes = s.stage.modes(at: from); var r = CGRect.null; memory.leave(s.stage); if case .swap = a.kind, let o = s.stage.over.last { r = s.stage.area(o.node); s.stage.close() }; guard let o = try? s.stage.open(t, view: view(s), from: from, offset: a.offset, modes: modes) else { return nil }; r = r.union(memory.arrive(s.stage, over: t, takes).area); if let n = s.stage.over.last?.node { memory.forget(s.stage, in: n, places: takes.resetsPlaces, states: takes.resetsStates) }; return r.union(s.stage.area(s.stage.over.last?.node ?? o.node)).union(o.veil.map(s.stage.area) ?? .null) }
-        guard let r else { continue }; if case .over = a.kind, let o = s.stage.over.last { motion.open(s, o, r, a) } else { s.canvas.invalidate(r) }; if let o = s.stage.over.last { look(s, o.node) }; gifs.changed(); story += "over #\(t)\n"
+        guard let r else { continue }; if case .over = a.kind, let o = s.stage.over.last { motion.open(s, o, r, a) } else { redraw(s, [r]) }; if let o = s.stage.over.last { look(s, o.node) }; gifs.changed(); story += "over #\(t)\n"
       case .close: guard closeOver() else { continue }
       case .back: goBack()
       case .scroll: renew(); guard let t = a.target, reveal(t, a) else { continue }
@@ -280,7 +284,7 @@ final class Player: NSView {
     let s = now!; guard let n = engine.sync({ () -> Node? in var f: Node?; s.stage.each { if $0.index == t { f = $0 }; return f == nil }; return f }) else { return false }
     if let (box, at) = engine.sync({ () -> (Node, CGPoint)? in var k = n.parent; while let c = k { if s.stage.room(c) != nil { let f = n.pageFrame, g = c.pageFrame, o = s.stage.offset(c); return (c, CGPoint(x: o.x + f.minX - g.minX, y: o.y + f.minY - g.minY)) }; k = c.parent }; return nil }) {
       let o = engine.sync { s.stage.offset(box) }
-      motion.glide(s, a) { [weak self, weak box] v in guard let self, let box, s === self.now else { return false }; if let r = self.engine.sync({ s.stage.scroll(box, to: CGPoint(x: o.x + (at.x - o.x) * v, y: o.y + (at.y - o.y) * v)) }) { s.canvas.invalidate(r) }; return true }
+      motion.glide(s, a) { [weak self, weak box] v in guard let self, let box, s === self.now else { return false }; if let r = self.engine.sync({ s.stage.scroll(box, to: CGPoint(x: o.x + (at.x - o.x) * v, y: o.y + (at.y - o.y) * v)).map(self.engine.painter.affected) }) { s.canvas.invalidate(r) }; return true }
     } else { let o = s.canvas.origin.y, y = n.pageFrame.minY; motion.glide(s, a) { [weak self] v in guard let self, s === self.now else { return false }; self.scroll(s, to: o + (y - o) * v); return true } }
     return true }
 
@@ -335,7 +339,7 @@ final class Player: NSView {
     move(p) }
   func wheel(_ p: CGPoint, _ d: CGPoint) {
     motion.settle(); motion.moved(); unlight(); last = p; let s = now!, z = s.canvas.zoom, by = CGPoint(x: -d.x / z, y: -d.y / z)
-    let r: (CGRect, Bool)? = engine.sync { for w in s.stage.ways(point(p), most: 3) { for n in w { if s.stage.room(n) != nil { let o = s.stage.offset(n); if let r = s.stage.scroll(n, to: CGPoint(x: o.x + by.x, y: o.y + by.y)) { return (r, true) } } } }; return nil }
+    let r: (CGRect, Bool)? = engine.sync { for w in s.stage.ways(point(p), most: 3) { for n in w { if s.stage.room(n) != nil { let o = s.stage.offset(n); if let r = s.stage.scroll(n, to: CGPoint(x: o.x + by.x, y: o.y + by.y)) { return (engine.painter.affected(r), true) } } } }; return nil }
     if let r { s.canvas.invalidate(r.0) } else { scroll(s, to: s.canvas.origin.y + by.y, x: s.canvas.origin.x + by.x) }
     // Something else is under the pointer once it rests.
     rests += 1; let n = rests; DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in if let self, self.rests == n, self.now === s, self.last == p, self.pressed.isEmpty { self.move(p) } } }

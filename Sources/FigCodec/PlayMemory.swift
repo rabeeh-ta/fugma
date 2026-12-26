@@ -87,8 +87,8 @@ public final class PlayMemory {
   public func inside(_ st: Stage, _ n: Node) -> CGRect {
     var box = CGRect.null; let s = st.scene; guard let t = top(n, st), let at = Self.steps(n, from: t) else { return box }
     let ways = Set(shared.keys.filter { $0.root == nil }.map(\.steps) + states.keys.filter { $0.top == t.index }.map(\.steps)).filter { $0.count > at.count && $0.starts(with: at) }.sorted { $0.count < $1.count }
-    for l in ways { let f = Self.find(l, t); guard f.whole, let was = st.design(f.node), let g = shared[Way(root: nil, steps: l)] ?? states[Own(top: t.index, steps: l)], let i = s.byGUID[g], !s.isGone(i), let set = s.setOf(i), s.setOf(was) == set, st.state(f.node) != i else { continue }
-      if let r = (try? st.show(f.node, i)) ?? nil { box = box.union(r.area) } }
+    for l in ways { let f = Self.find(l, t); guard f.whole, let was = st.design(f.node), let g = shared[Way(root: nil, steps: l)] ?? states[Own(top: t.index, steps: l)], let i = s.byGUID[g], !s.isGone(i), let set = s.setOf(i), s.setOf(was) == set else { continue }; let to = st.fitting(f.node, i); guard st.state(f.node) != to else { continue }
+      if let r = (try? st.show(f.node, to)) ?? nil { box = box.union(r.area) } }
     return box }
   static func within(_ n: Node, _ top: Node) -> Bool { var k: Node? = n; while let q = k { if q === top { return true }; if q.parent === q { return false }; k = q.parent }; return false }
   /// A link put this back to what the design has. That is the last thing that happened to it, so it counts for its matches too.

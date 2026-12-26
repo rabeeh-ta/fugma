@@ -14,6 +14,8 @@ public final class Stage {
   public let values: PlayValues?
   public let index: Int
   var shows: [Key: GUID] = [:]
+  /// States that come from the stage before, of copies that weren't there when this one was made. What a variable decides may be another by now, so of these only the rest counts.
+  private var brought = Set<Key>()
   /// The state each of them has without that: the one in the design, or the one a variable leads to.
   var from: [Key: GUID] = [:]
   private var made: [ObjectIdentifier: (node: Weak, key: Key, again: () throws -> Node)] = [:]; var read: [ObjectIdentifier: (node: Weak, links: [Link], lost: Link.Lost?)] = [:]
@@ -36,7 +38,7 @@ public final class Stage {
   init(after o: Stage, _ v: PlayValues?) throws {
     scene = o.scene; index = o.index; page = o.page; screen = o.page; values = v; lent = o.lent; let s = scene
     // Copies that aren't there now would come back in the state they were in.
-    for (k, g) in o.shows where o.copy(k) == nil { shows[k] = g; from[k] = o.from[k] }
+    for (k, g) in o.shows where o.copy(k) == nil { shows[k] = g; from[k] = o.from[k]; brought.insert(k) }
     let n = try s.build(index, [], 1, self); var t = n.p.transform ?? .identity; let f = CGRect(origin: .zero, size: n.p.size ?? .zero).applying(t); t.tx -= f.minX; t.ty -= f.minY; n.p.transform = t; n.p.visible = true; s.modes.settle(n, played: v != nil)
     var l: [Over] = []; for q in o.over { let k = try s.build(q.index, [], 1, self); s.modes.settle(k, played: v != nil); k.p.visible = true
       // It stays where it is held: in the middle, or at one of the sides.
@@ -62,8 +64,8 @@ public final class Stage {
 
   private func key(_ i: Int, _ scopes: [Scene.Scope], _ inner: [Scene.Scope]) -> Key { Key(host: scopes.first?.host ?? i, path: inner.first?.path.bits ?? 0) }
   /// Puts a copy into its state. Not nil when that has another size, so what was worked out for the first one doesn't fit.
-  func turn(_ i: Int, _ p: inout Props, _ given: inout Props, _ scopes: [Scene.Scope], _ inner: [Scene.Scope], _ grown: CGFloat, _ s: Scene) throws -> Standing? {
-    let k = key(i, scopes, inner); guard let to = shows[k].flatMap({ s.byGUID[$0] }) else { return nil }; if let was = p.swapped ?? p.symbol { alone { from[k] = was } }; return try s.turn(&p, &given, to: to, grown) }
+  func turn(_ i: Int, _ p: inout Props, _ given: inout Props, _ scopes: [Scene.Scope], _ inner: [Scene.Scope], _ grown: CGFloat, _ s: Scene, _ way: Modes.Way?) throws -> Standing? {
+    let k = key(i, scopes, inner); guard var to = shows[k].flatMap({ s.byGUID[$0] }) else { return nil }; if brought.contains(k), let l = p.follows, let way { to = s.modes.followed(l, from: to, way) ?? to }; if let was = p.swapped ?? p.symbol { alone { from[k] = was } }; return try s.turn(&p, &given, to: to, grown) }
   /// The id that the copies around a layer know it by.
   private func name(_ n: Node) throws -> GUID { try scene.key(n) }
   func note(_ n: Node, _ i: Int, _ scopes: [Scene.Scope], _ inner: [Scene.Scope], _ depth: Int, _ loose: Bool, _ s: Scene) {
@@ -96,7 +98,7 @@ public final class Stage {
     let flat = stick(flat: true), at0 = rest(from: n), was = area(n)
     // Copies inside are made again, so where they and their neighbours were no longer counts.
     let inner = began.keys.filter { k in k != o.key && copy(k).map { var q = $0.parent; while let p = q { if p === n { return true }; q = p.parent }; return false } == true }
-    let old = shows[o.key], first = began[o.key] ?? Began(size: n.p.size ?? .zero, at: n.p.transform ?? .identity); var box = was.union(area(n)); shows[o.key] = scene.guid(of: to)
+    let old = shows[o.key], first = began[o.key] ?? Began(size: n.p.size ?? .zero, at: n.p.transform ?? .identity); var box = was.union(area(n)); shows[o.key] = scene.guid(of: to); brought.remove(o.key)
     let new: Node; do { new = try o.again(); scene.modes.settle(new, played: values != nil) } catch { shows[o.key] = old; _ = back(at0, n, n); stick(); throw error }
     for k in inner { began[k] = nil }
     // Everything around it goes back to where the design has it, and is then arranged for the new size.

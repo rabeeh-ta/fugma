@@ -32,7 +32,7 @@ extension Scene {
     guard let f = l.first, let k = try? fieldID("PrototypeAction", "transitionNodeID") else { return false }; let marks = l.map { i in encoded(k) + encoded(guid: guid(of: i)) }; var page = f; while let p = parent(page) { page = p; if isPage(p) { break } }
     func leads(_ d: Data?, _ from: Int) -> Bool { guard let d else { return false }
       return ((try? items("PrototypeInteraction", d)) ?? []).contains { r in guard let f = try? fields("PrototypeInteraction", r), f["isDeleted"].map({ $0.first != 0 }) != true, let x = try? link(f) else { return false }
-        return x.actions.contains { a in switch a.kind { case .go, .over, .swap: return a.target.map { l.contains($0) && screen(of: from) != $0 } ?? false; default: return false } } } }
+        return x.every.contains { a in switch a.kind { case .go, .over, .swap: return a.target.map { l.contains($0) && screen(of: from) != $0 } ?? false; default: return false } } } }
     return everything(in: page).contains { i in
       guard doc.bytes(i).withUnsafeBytes({ b in marks.contains { m in m.withUnsafeBytes { memmem(b.baseAddress!, b.count, $0.baseAddress!, $0.count) != nil } } }), !isGone(i), let f = try? own(i) else { return false }
       if leads(f["prototypeInteractions"], i) { return true }; guard kind(i) == "INSTANCE" else { return false }

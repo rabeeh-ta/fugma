@@ -753,7 +753,7 @@ public final class Scene {
     if p.type == "INSTANCE", modes.numbers || played, !modes.still, let l = p.follows, let w = modes.inside(p, out), let at = (p.swapped ?? p.symbol).flatMap({ byGUID[$0] }), let to = modes.followed(l, from: at, w), let t = try turn(&p, &given, to: to, grown) { now = t; loose = true; p.moved = true }
     // Words that a copy says itself were arranged for the other variant.
     if stands != nil, modes.numbers || played, p.type == "TEXT", p.glyphs != nil { p.words = p.words ?? [:]; p.moved = true }
-    if let stage, p.type == "INSTANCE" { if let t = try stage.turn(i, &p, &given, scopes, inner, grown, self) { now = t; loose = true } }
+    if let stage, p.type == "INSTANCE" { if let t = try stage.turn(i, &p, &given, scopes, inner, grown, self, modes.inside(p, out)) { now = t; loose = true } }
     var way = modes.inside(p, out); if let way, p.type != "INSTANCE" { modes.dress(&p, way, grown, record: i) }
     let node = Node(p, i); node.tally = tally; tally.add(1)
     node.insideInstance = scopes.count > base
