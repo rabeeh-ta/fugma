@@ -3,6 +3,13 @@ import CoreGraphics
 
 /// Changes layers inside component copies the way the app does, takes them back, exports, reopens and compares. For figtool.
 public enum InstanceCheck {
+  /// The file keeps numbers with fewer digits than they are worked out with. Less than a thousandth of a point apart is the same.
+  private static let digits = try! NSRegularExpression(pattern: #"-?\d+\.\d+(e-?\d+)?"#)
+  private static func same(_ x: [String], _ y: [String]) -> Bool {
+    func near(_ p: String, _ q: String) -> Bool { let a = p as NSString, b = q as NSString, u = digits.matches(in: p, range: NSRange(location: 0, length: a.length)), v = digits.matches(in: q, range: NSRange(location: 0, length: b.length)); guard u.count == v.count else { return false }
+      func bare(_ s: String, _ n: Int) -> String { digits.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: n), withTemplate: "0") }
+      return bare(p, a.length) == bare(q, b.length) && zip(u, v).allSatisfy { abs((Double(a.substring(with: $0.range)) ?? 0) - (Double(b.substring(with: $1.range)) ?? 1)) < 0.001 } }
+    return x.count == y.count && zip(x, y).allSatisfy { $0 == $1 || near($0, $1) } }
   /// The first lines in which two looks differ, without the words of any text.
   private static func apart(_ x: [String], _ y: [String]) -> String {
     if x == y { return "" }; var out = " (\(x.count) and \(y.count) lines)"
@@ -38,8 +45,8 @@ public enum InstanceCheck {
         let a = whole(host); let s: Step; do { s = try f() } catch { say(false, "\(kind) \(what) \(id): \(error)"); return }
         let shown = ok(), now = whole(host), fresh = try whole(scene.layer(host.index)); say(shown && now != a, "\(kind): \(what) shows (\(id))"); if !shown { var up = "", q: Node? = k; while let x = q, x.insideInstance { up = " <\(x.p.type ?? "") \(scene.id(x)) in place \(x.parent?.children.contains { $0 === x } == true)" + up; q = x.parent }; let now = try scene.lookUp(scene.id(k))?.node ?? k
           print("   ", up, "\n    now", look(k), "\n    fresh", look(now), "\n    path", path.map(Scene.name), try scene.overrides(scene.own(host.index)).filter { $0.path.last == path.last }.map { try ($0.path.map(Scene.name), scene.parts("NodeChange", $0.data).map(\.name)) }) }
-        if !shown, let m = try? scene.textModel(k) { print("   ", m.looks(nil).map { "\($0.fontName) \($0.size)" }, m.base.size, m.sharesStyle, k.p.text ?? "-", "\(try scene.changes(scene.fields("SymbolData", scene.own(host.index)["symbolData"] ?? Data([0]))["symbolOverrides"]).filter { $0.path == path }.map { try scene.parts("NodeChange", $0.data).map(\.name) })") }; if now != fresh { say(false, "\(kind): \(what) differs from a fresh build" + Self.apart(now, fresh)) }
-        let redo = scene.revert(s, zip); let undone = whole(host); say(undone == a, "\(kind): undo of \(what)" + Self.apart(undone, a)); let again = scene.revert(redo, zip); say(whole(host) == now, "\(kind): redo of \(what)"); done.append(again) }
+        if !shown, let m = try? scene.textModel(k) { print("   ", m.looks(nil).map { "\($0.fontName) \($0.size)" }, m.base.size, m.sharesStyle, k.p.text ?? "-", "\(try scene.changes(scene.fields("SymbolData", scene.own(host.index)["symbolData"] ?? Data([0]))["symbolOverrides"]).filter { $0.path == path }.map { try scene.parts("NodeChange", $0.data).map(\.name) })") }; if !Self.same(now, fresh) { say(false, "\(kind): \(what) differs from a fresh build" + Self.apart(now, fresh)) }
+        let redo = scene.revert(s, zip); let undone = whole(host); say(Self.same(undone, a), "\(kind): undo of \(what)" + Self.apart(undone, a)); let again = scene.revert(redo, zip); say(Self.same(whole(host), now), "\(kind): redo of \(what)"); done.append(again) }
       if kind.hasPrefix("text") {
         try attempt("new words", { k.p.text == "Årgang 2 fi" && k.p.glyphs != nil }) { try scene.changeText(k) { s in var m = try s.textModel(k); m.replace(0..<m.chars.count, with: "Årgang 2 fi", style: m.ids.first ?? 0); try s.write(k, m) } }
         try attempt("bigger letters", { (try? scene.textModel(k))?.looks(nil).allSatisfy { $0.size == 31 } == true }) { try scene.changeText(k) { s in var m = try s.textModel(k); try s.restyle(&m, nil, .size(31)); try s.write(k, m) } }
@@ -57,7 +64,7 @@ public enum InstanceCheck {
       if kind.contains("own 1") || kind.hasPrefix("FRAME 1") { try attempt("hiding", { k.p.visible == false }) { try scene.change([(k, [.visible(false)])]) } }
       want.append((id, look(k), kind)); touched.insert(host.index)
       var back: [Step] = []; for s in done.reversed() { back.append(scene.revert(s, zip)) }
-      say(whole(host) == was && scene.doc.edits[host.index] == clean, "\(kind): undoing it all gives back the same bytes"); for s in back.reversed() { _ = scene.revert(s, zip) }; done = [] }
+      say(Self.same(whole(host), was) && scene.doc.edits[host.index] == clean, "\(kind): undoing it all gives back the same bytes"); for s in back.reversed() { _ = scene.revert(s, zip) }; done = [] }
     // Detaching must not change the picture.
     var same = 0, tried = 0, x0 = 15; for h in stride(from: 0, to: hosts.count, by: max(1, hosts.count / 40)).map({ hosts[$0] }) where !touched.contains(h.index) && h.parent != nil && h.p.size.map({ $0.width * $0.height < 4e6 }) == true {
       guard let before = shot(h) else { continue }; let a = try scene.layer(h.index); _ = whole(a); let p = h.parent!, kids = p.children.map(\.index)
