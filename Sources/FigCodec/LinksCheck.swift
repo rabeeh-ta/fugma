@@ -45,6 +45,24 @@ extension Scene {
     for i in heads.indices where !shown.contains(i) && !isGone(i) && olderLinks([i]) > 0 { if let h = home(i), sets.insert(h).inserted { todo.append(h) } }
     var users: [GUID: [Int]] = [:]; if !sets.isEmpty { for i in heads.indices where kind(i) == "INSTANCE" && !isGone(i) { if let p = try? load(i), let s = p.swapped ?? p.symbol { users[s, default: []].append(i) } } }
     var n = 0; while let c = todo.popLast() { for i in users[guid(of: c)] ?? [] { if shown.contains(i) { n += 1 }; if let h = home(i), sets.insert(h).inserted { todo.append(h) } } }; return n }
+  /// Where the links of a layer that change a state come from: the component it shows, other states, its own record, and the changes of copies around it. Numbers only.
+  public func linkOrigins(_ st: Stage, _ n: Node) -> [String] {
+    func raw(_ i: Int) -> [(id: Data, to: [String])] { ((try? items("PrototypeInteraction", own(i)["prototypeInteractions"])) ?? []).compactMap { d in guard let f = try? fields("PrototypeInteraction", d), let id = f["id"] else { return nil }; let gone = f["isDeleted"].map { $0.first != 0 } ?? false
+      return (id, ((try? items("PrototypeAction", f["actions"])) ?? []).map { a in let x = (try? fields("PrototypeAction", a)) ?? [:]; return (gone ? "deleted " : "") + (x["transitionNodeID"].flatMap { d in try? read(d) { try $0.guid() } }.map { g in byGUID[g].map { "#\($0)" } ?? "missing" } ?? "nothing") }) } }
+    func name(_ d: Data) -> String { modes.guid(d).map(Self.name) ?? "?" }
+    var out: [String] = []; guard let s = component(of: n) else { return [] }; let made = (try? load(n.index)).flatMap { $0.swapped ?? $0.symbol }.flatMap { byGUID[$0] }
+    out.append("shows #\(s), its record says \(made.map { "#\($0)" } ?? "none"), in the design \(st.design(n).map { "#\($0)" } ?? "none")"); out.append("component #\(s) has \(raw(s).map { "\(name($0.id)) to \($0.to)" })"); if let set = setOf(s) { for k in inside(set) where kind(k) == "SYMBOL" && k != s { let l = raw(k); if !l.isEmpty { out.append("state #\(k) has \(l.map { "\(name($0.id)) to \($0.to)" })") } } }
+    out.append("the record has \(raw(n.index).map { "\(name($0.id)) to \($0.to)" })"); var k = n.insideInstance ? n.nearest : n, path = n.insideInstance ? [(try? key(n)) ?? 0] : []
+    while let c = k { for e in (try? overrides(own(c.index))) ?? [] where path.isEmpty || e.path == path { let l = ((try? items("PrototypeInteraction", fields("NodeChange", e.data)["prototypeInteractions"])) ?? []).compactMap { d in (try? fields("PrototypeInteraction", d))?["id"].map(name) }; if !l.isEmpty { out.append("copy #\(c.index) around it changes \(l)") } }; if path.isEmpty { break }; path.insert((try? key(c)) ?? 0, at: 0); k = c.insideInstance ? c.nearest : nil }
+    return out }
+  /// Links on a screen that change a state, and what would become of each: done, there already, or why nothing happens. Numbers only.
+  public func stateLinks(_ st: Stage) -> [(event: Link.Event, layer: Node, to: Int, what: String)] {
+    var out: [(event: Link.Event, layer: Node, to: Int, what: String)] = []
+    st.each { n in for x in st.links(n) { for a in x.every { guard case .state = a.kind, let to = a.target else { continue }
+      if let c = st.holder(n, to) { out.append((x.event, n, to, st.state(c) == to ? "there already" : "done")); continue }
+      var up: [String] = [], k: Node? = n; while let q = k, up.count < 6 { if let i = component(of: q) { up.append("#\(i) of set \(setOf(i).map { "#\($0)" } ?? "none")") }; k = q.parent }
+      out.append((x.event, n, to, "no copy with that state: it is of set \(setOf(to).map { "#\($0)" } ?? "none")\(isGone(to) ? ", gone" : ""), around it are \(up.joined(separator: ", "))")) } }; return true }
+    return out }
   /// Puts them after the steps a link has.
   public func plant(_ n: Node, _ id: Data, _ l: [Planted]) throws -> Step { try changeLink(n, id, .plant(try l.map { try plant($0) })).step }
   /// How real files keep the links of copies, and which keys they use. Only numbers, nothing of the design.

@@ -308,7 +308,7 @@ public final class Modes {
     // What is in it was put in place for the size it has in the file. Where only the variable says that, it is what that is worth without a look at another mode.
     if let b = p.size, old.size != nil, binds[12] != nil || binds[13] != nil { var a = old.size!
       if p.sizeStands, let s = p.sizeSaid, [(UInt8(12), s.width), (13, s.height)].allSatisfy({ f, v in binds[f].map { ever($0, v) } ?? true }) { a = CGSize(width: s.width * place, height: s.height * place) }
-      else if p.sizeStands { let usual = w.picks.filter { look[$0.key] != $0.value }; func was(_ f: UInt8, _ now: CGFloat) -> CGFloat { if let g = binds[f], case .number(let d)? = follow(g, usual) { return CGFloat(d) * place }; return now }; a = CGSize(width: was(12, b.width), height: was(13, b.height)) }
+      else if p.sizeStands { let usual = w.play?.usual(w.picks) ?? w.picks.filter { look[$0.key] != $0.value }; func was(_ f: UInt8, _ now: CGFloat) -> CGFloat { if let g = binds[f], case .number(let d)? = follow(g, usual) { return CGFloat(d) * place }; return now }; a = CGSize(width: was(12, b.width), height: was(13, b.height)) }
       if abs(a.width - b.width) + abs(a.height - b.height) > 0.001 { p.sizeWas = a } }
     if !words.isEmpty { p.words = (p.words ?? [:]).merging(words) { $1 } }; if moved || !words.isEmpty { p.moved = true } }
 

@@ -9,8 +9,12 @@ public final class PlayValues {
   let worth: [GUID: [GUID: Modes.Value]]
   /// By set. This is the page's own choice: frames that say something themselves keep it.
   let modes: [GUID: GUID]
+  /// What the page itself says for those sets. What stands in a frame was put in place for that.
+  let under: [GUID: GUID]
   var ways: [[GUID: GUID]: Modes.Way] = [:]
-  init(_ w: [GUID: [GUID: Modes.Value]] = [:], _ m: [GUID: GUID] = [:]) { worth = w; modes = m }
+  init(_ w: [GUID: [GUID: Modes.Value]] = [:], _ m: [GUID: GUID] = [:], under u: [GUID: GUID] = [:]) { worth = w; modes = m; under = u }
+  /// The modes that were in force in the design where these are now.
+  func usual(_ p: [GUID: GUID]) -> [GUID: GUID] { var p = p; for (s, m) in modes where p[s] == m { p[s] = under[s] }; return p }
   public var count: Int { worth.count + modes.count }
 }
 
@@ -33,11 +37,11 @@ extension Stage {
   public func set(_ g: GUID, to v: Modes.Value, at n: Node?, _ now: PlayValues?) -> PlayValues? {
     let m = scene.modes; guard let mine = m.variable(g), !mine.gone else { return nil }; let p = picks(at: n, now), mode = m.mode(of: mine.set, p)
     guard let new = m.worth(v, p, now).flatMap({ m.fitting($0, mine.kind) }), new != m.worth(.link(g), p, now) else { return nil }
-    var all = now?.worth ?? [:]; all[g, default: [:]][mode] = new; return PlayValues(all, now?.modes ?? [:]) }
+    var all = now?.worth ?? [:]; all[g, default: [:]][mode] = new; return PlayValues(all, now?.modes ?? [:], under: now?.under ?? [:]) }
   /// `Set variable mode`, for the page.
   public func choose(_ mode: GUID, for set: GUID, _ now: PlayValues?) -> PlayValues? {
     let m = scene.modes; guard m.modes(of: set).contains(where: { $0.id == mode }) else { return nil }; let was = now?.modes[set] ?? m.look[set] ?? page.p.modes?[set] ?? m.modes(of: set).first?.id
-    guard was != mode else { return nil }; var all = now?.modes ?? [:]; all[set] = mode; return PlayValues(now?.worth ?? [:], all) }
+    guard was != mode else { return nil }; var all = now?.modes ?? [:]; all[set] = mode; var under = now?.under ?? [:]; under[set] = m.look[set] ?? page.p.modes?[set]; return PlayValues(now?.worth ?? [:], all, under: under) }
   /// Whether a condition is met. nil when it can't be worked out.
   public func meets(_ v: Modes.Value, at n: Node?, _ now: PlayValues?) -> Bool? { if case .bool(let b)? = scene.modes.worth(v, picks(at: n, now), now) { return b }; return nil }
 

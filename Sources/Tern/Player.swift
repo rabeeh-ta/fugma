@@ -222,6 +222,9 @@ final class Player: NSView {
   private func redraw(_ s: Screen, _ l: [CGRect]) { let l = l.filter { !$0.isNull }; if !l.isEmpty { s.canvas.invalidate(engine.sync { engine.painter.affected(l) }) } }
 
   // MARK: Variables
+  /// Said once: neither the If nor the Else is done, since either could be the wrong one. A moment later, so that it is still there after a change of screens.
+  private var wondered = false
+  private func puzzled() { story += "unknown\n"; guard !wondered else { return }; wondered = true; DispatchQueue.main.async { [weak self] in self?.say("This prototype has a condition \(appName) can't play yet") } }
   /// Other values from now on. The screen follows with the next step that needs its layers, or at the end of the list.
   private func take(_ v: PlayValues) { values = v; if !plays { plays = true; engine.sync { engine.scene.modes.play(true) } } }
   /// A copy shows another state: variables that decide its properties follow.
@@ -250,9 +253,9 @@ final class Player: NSView {
     var here: Node { now === home ? layer(me) ?? n : me.node ?? n }
     for (i, a) in Swift.zip(list.indices, list) {
       switch a.kind {
-      case .set(let g, let v): did = true; if let x = engine.sync({ home.stage.set(g, to: v, at: here, values) }) { take(x) }; continue
+      case .set(let g, let v): did = true; guard engine.sync({ home.stage.works(v, at: here, values) }) else { puzzled(); continue }; if let x = engine.sync({ home.stage.set(g, to: v, at: here, values) }) { take(x) }; continue
       case .mode(let g, let m): did = true; if let x = engine.sync({ home.stage.choose(m, for: g, values) }) { take(x) }; continue
-      case .when(let l2): let l1 = engine.sync { home.stage.chosen(l2, at: here, values) }; story += "condition: \(l1.count) of \(l2.map(\.actions.count))\n"; guard !l1.isEmpty else { did = true; continue }; _ = run(l, here, (l1 + list[(i + 1)...])[...], from: (home, me)); return true
+      case .when(let l2): guard let l1 = engine.sync({ home.stage.chosen(l2, at: here, values) }) else { puzzled(); did = true; continue }; story += "condition: \(l1.count) of \(l2.map(\.actions.count))\n"; guard !l1.isEmpty else { did = true; continue }; _ = run(l, here, (l1 + list[(i + 1)...])[...], from: (home, me)); return true
       case .state: renew(); guard now === home, let to = a.target, let c = engine.sync({ self.holder(here, to) }), now.stage.state(c) != to else { continue }
         let m = mark(c), was = now.stage.state(c)!; guard show(c, to, a) else { continue }; story += "state \(l.event)\n"; tell(m, was)
         if l.event == .hover { hovering.append(Held(mark: m, back: was, to: to, how: a)) } else if l.event == .press { pressing.append(Held(mark: m, back: was, to: to, how: a)) } else if let c = layer(m) { engine.sync { memory.forget(now.stage, in: c, places: a.resetsPlaces, states: a.resetsStates); memory.note(now.stage, c, to, byHand: l.event != .wait) } }

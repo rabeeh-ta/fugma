@@ -115,7 +115,7 @@ final class LinkMode {
   private func page(_ g: Engine) {
     let s = g.sync { g.scene.flows(editor.pageIndex) }
     add(ground.group(g))
-    add(Group("Flows", s.isEmpty ? [words("Select a frame and add a flow starting point. Drag the round handle beside a layer to another frame to connect them.")] : s.map { f in Group.row(FlowRow(f.name) { [weak self] in _ = self?.editor.seek(f.screen) }, Button("", icon: "play", .ghost, help: "Play “\(f.name)”") { [weak self] in self?.editor.browser.start(playing: f.screen) }) })) }
+    add(Group("Flows", s.isEmpty ? [words("Select a frame and add a flow starting point. Drag the round handle beside a layer to another frame to connect them.")] : s.map(editor.flowLine))) }
 
   static let whens: [(String, Link.Event)] = [("On click", .click), ("On drag", .drag), ("While hovering", .hover), ("While pressing", .press), ("Key", .key), ("Mouse enter", .enter), ("Mouse leave", .leave), ("Mouse down", .down), ("Mouse up", .up), ("After delay", .wait)]
   static func place(_ e: Link.Event) -> Int { whens.firstIndex { $0.1 == e } ?? (e == .mouseIn ? 5 : 6) }
@@ -141,7 +141,8 @@ final class LinkMode {
   private func start(_ n: Node, _ t: PlayTraits) {
     guard whole(n), n.p.type != "SYMBOL" || n.parent?.p.type != "FRAME" else { return }
     if let s = t.start { let f = Field("", numeric: false, help: "Name of this flow"); f.value = s; f.commit = { [weak self] v in self?.apply(n, .start(v)) }
-      add(Group("Flow starting point", [f], accessory: Button("", icon: "minus", .ghost, help: "Remove flow starting point") { [weak self] in self?.apply(n, .start(nil)) }))
+      let link = Button("", icon: "link", .ghost, help: "Copy link") { [weak self] in self?.editor.copyFlow(n.index) }, less = Button("", icon: "minus", .ghost, help: "Remove flow starting point") { [weak self] in self?.apply(n, .start(nil)) }; link.setAccessibilityLabel("Copy link to “\(s)”")
+      let both = NSStackView(views: [link, less]); both.spacing = 0; let g = Group("Flow starting point", [f], accessory: both); _ = NearGroup(g, [link]); add(g)
     } else { add(Group("Flow starting point", [], accessory: Button("", icon: "plus", .ghost, help: "Add flow starting point") { [weak self] in guard let self else { return }; guard let g = editor.engine else { return }; apply(n, .start(g.sync { g.scene.nextFlow(self.editor.pageIndex) })) })) } }
   private func scrolls(_ n: Node, _ t: PlayTraits) {
     let boxes = ["FRAME", "SYMBOL", "INSTANCE"], frames = boxes.contains(n.p.type ?? "") && !n.isGroup; var rows: [NSView] = []; func row(_ s: String, _ v: NSView) -> NSView { let w = label(s, 11); w.setAccessibilityElement(false); return Group.pair(w, v) }

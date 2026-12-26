@@ -43,6 +43,7 @@ func waysTest(_ u: URL, _ v: URL, _ check: (String, Bool) -> Void) throws {
 
   // Links
   let id = s.guid(of: a.index), link = LayerLink(file: "/Users/me/My designs/A & B #1?.fig", layer: id); check("a link says the same when read", link.url.flatMap(LayerLink.init) == link); check("without a layer", LayerLink(URL(string: "fugma://open?file=/a.fig")!) == LayerLink(file: "/a.fig", layer: nil))
+  do { let p = LayerLink(file: "/Volumes/Work/a.fig", layer: id, plays: true); check("a link that plays", p.plays && p.url.flatMap(LayerLink.init) == p && p != LayerLink(file: "/Volumes/Work/a.fig", layer: id)); check("nothing to play from", !LayerLink(file: "/Volumes/Work/a.fig", layer: nil, plays: true).plays && LayerLink(URL(string: "fugma://open?file=/a.fig&play=1")!)?.plays == false); check("another word isn't play", LayerLink(URL(string: "fugma://open?file=/a.fig&layer=1:2&play=yes")!)?.plays == false) }
   for bad in ["https://open?file=/a.fig", "fugma://open", "fugma://open?file=a.fig", "fugma://open?file=/etc/passwd", "fugma://run?file=/a.fig", "fugma://open?file=~/a.fig"] { check("not a link: " + bad, LayerLink(URL(string: bad)!) == nil) }
   check("no way around with dots", LayerLink(URL(string: "fugma://open?file=/a/../b.fig")!)?.file == "/b.fig")
 

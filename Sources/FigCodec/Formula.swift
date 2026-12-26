@@ -16,6 +16,8 @@ public struct Formula: Equatable, Sendable {
   /// The colour and the opacity of one of those.
   public var tint: (color: Modes.Value, percent: Modes.Value)? { name == "COMPOSE_COLOR" && args.count == 2 && whole ? (args[0], args[1]) : nil }
 
+  /// The functions that `result` knows.
+  static let known: Set = ["COMPOSE_COLOR", "ADDITION", "SUBTRACTION", "MULTIPLY", "DIVIDE", "NEGATE", "EQUALS", "NOT_EQUAL", "LESS_THAN", "LESS_THAN_OR_EQUAL", "GREATER_THAN", "GREATER_THAN_OR_EQUAL", "AND", "OR", "NOT", "IS_TRUTHY", "TERNARY", "STRINGIFY"]
   /// What comes out of known values. Nil for what isn't understood, which then stays as it is.
   func result(_ v: [Modes.Value]) -> Modes.Value? {
     func num(_ i: Int) -> Double? { if v.indices.contains(i), case .number(let d) = v[i] { d } else { nil } }
@@ -60,6 +62,10 @@ public struct Formula: Equatable, Sendable {
 }
 
 extension Modes.Value {
+  /// Stands for one in a form that can't be read.
+  static let unread = Modes.Value.formula(Formula("", [], whole: false))
+  /// Whether all of it can be read and has functions that are known here.
+  public var isRead: Bool { if case .formula(let f) = self { return f.whole && Formula.known.contains(f.name) && f.args.allSatisfy(\.isRead) }; return true }
   /// The variables it takes its value from, directly.
   /// Whether a layer that follows this shows: yes or no, or the words "true" and "false". Other words decide nothing.
   public var shows: Bool? { switch self { case .bool(let b): return b; case .text(let s): switch s.trimmingCharacters(in: .whitespaces).lowercased() { case "true": return true; case "false": return false; default: return nil }; default: return nil } }

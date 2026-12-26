@@ -32,7 +32,7 @@ extension Editor {
     else if FileManager.default.fileExists(atPath: l.file) { browser.open(URL(fileURLWithPath: l.file)) }
     else { say(Refusal("“\(name)” isn't where the link says")); return }
     // It may be open in another window, which is in front now.
-    guard let id = l.layer, let e = Desk.front, let s = e.browser.session else { return }; if s.engine != nil, e.engine === s.engine { e.land(id) } else { s.linked = id } }
+    guard let id = l.layer, let e = Desk.front, let s = e.browser.session else { return }; if s.engine != nil, e.engine === s.engine { e.land(id); if l.plays { e.play(from: id) } } else { s.linked = id; if l.plays { let was = s.then; s.then = { [weak e] in was?(); DispatchQueue.main.async { e?.play(from: id) } } } } }
   /// Shows a layer by its id, on whatever page it is.
   func land(_ id: GUID) {
     guard let g = engine else { return }; let way = g.sync { g.scene.position(id).flatMap(g.scene.climb) }
