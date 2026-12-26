@@ -128,6 +128,9 @@ extension Painter {
     var dots: CGFloat = 72; if case .times(let v) = s.size { dots *= v }
     guard let im, let d = Self.file(turned(im, s.profile(in: profile)), s.format == .jpg ? "public.jpeg" : "public.png", s.quality, dots: dots) else { throw ExportProblem(message: "It couldn’t be drawn") }
     return Exported(data: d, size: CGSize(width: w, height: h), pictures: [:], different: [:]) }
+  /// How many pixels, or points in a vector file, the file made from this layer has.
+  public func measure(_ n: Node, _ s: ExportSpec) -> CGSize { let r = covers(n, s), k = s.scale(r); guard r.width > 0, r.height > 0, r.width.isFinite, r.height.isFinite else { return .zero }
+    return s.format.vector ? CGSize(width: r.width * k, height: r.height * k) : CGSize(width: max((r.width * k - 0.01).rounded(.up), 1), height: max((r.height * k - 0.01).rounded(.up), 1)) }
   /// How large Copy as PNG makes a picture: as the largest export setting of these layers says, else as Pixel preview does while that is on, else twice the size.
   /// "Copy As PNG now defaults to 2x … You can control the PNG copy multiplier by adding an export setting (the largest multiplier will be used), or by copying when in Pixel Preview mode": Figma's release notes, 15 October 2020.
   public func copyScale(_ l: [Node], preview: Int) -> CGFloat {

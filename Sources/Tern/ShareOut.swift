@@ -61,7 +61,7 @@ final class ShareOut: NSObject {
         return l }
       for b in [set, away] { b.widthAnchor.constraint(equalToConstant: 24).isActive = true }; let two = Group.pair(size, kind); two.setContentHuggingPriority(.init(1), for: .horizontal)
       let r = NSStackView(views: [two, set, away]); r.distribution = .fill; r.spacing = 4; return r }
-    let own = target.first?.p.name ?? "layer", go = Button(busy ? "Exporting…" : many > 1 ? "Export \(many) layers" : "Export " + (own.count > 22 ? own.prefix(21) + "…" : own), .secondary, help: "Save as files (⇧⌘E)") { [weak self] in self?.start() }; go.isEnabled = !busy
+    let own = target.first?.p.name ?? "layer", go = Button(busy ? "Exporting…" : many > 1 ? "Export \(many) layers" : "Export " + (own.count > 22 ? own.prefix(21) + "…" : own), .secondary, help: "Save as files") { [weak self] in self?.start() }; go.isEnabled = !busy
     let g = Group("Export", rows + (stored || busy ? [go] : []) + looks(), accessory: more); panel.addArrangedSubview(g); g.widthAnchor.constraint(equalTo: panel.widthAnchor).isActive = true
     if SideWindow.current?.aside.key.hasPrefix("export") == true { editor.settle() }
   }
@@ -79,10 +79,13 @@ final class ShareOut: NSObject {
     t.changed = { [weak editor] on in editor?.focusBoard.writes { editor?.act { g in (try g.scene.show(fills: on, inExportsOf: l), nil) } } }; return [t] }
 
   @objc func start() { start(nil) }
+  /// What the name of a file ends with: the suffix, or the size when several files of one format come from the same layer.
+  static func tail(_ s: ExportSpec, _ several: Bool) -> String { s.suffix.isEmpty && several && !s.format.vector && s.size != .times(1) ? "@" + s.size.word : s.suffix }
   /// `l`: these layers, each with its own settings, instead of the selected ones.
-  func start(_ l: [(node: Node, specs: [ExportSpec])]?) {
-    guard !busy, l != nil || !target.isEmpty, editor.engine != nil else { NSSound.beep(); return }
-    if let u = folder() { run(l, to: u) } }
+  /// False when no folder was chosen.
+  @discardableResult func start(_ l: [(node: Node, specs: [ExportSpec])]?) -> Bool {
+    guard !busy, l != nil || !target.isEmpty, editor.engine != nil else { NSSound.beep(); return false }
+    guard let u = folder() else { return false }; run(l, to: u); return true }
   /// Asks where the files go. nil when the person thinks better of it.
   private func folder() -> URL? {
     let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = true; p.prompt = "Export Here"; p.message = "Choose a folder for the files"
@@ -114,8 +117,7 @@ final class ShareOut: NSObject {
         let raw = g.sync { n.p.name ?? "" }
         do {
           let e = try g.shared { pause in try p.export(n, s) { _ = pause(); return !self.stop } }
-          var tail = s.suffix; if tail.isEmpty, !s.format.vector, several[s.format]! > 1 { if s.size != .times(1) { tail = "@" + s.size.word } }
-          let (folders, first) = ExportSpec.path(raw, tail), into = folders.reduce(folder) { $0.appendingPathComponent($1) }; var stem = first, i = 2
+          let (folders, first) = ExportSpec.path(raw, Self.tail(s, several[s.format]! > 1)), into = folders.reduce(folder) { $0.appendingPathComponent($1) }; var stem = first, i = 2
           func at(_ s: String, _ f: ExportSpec) -> URL { into.appendingPathComponent(s + "." + f.format.ending) }
           while used.contains(at(stem, s).path.lowercased()) || FileManager.default.fileExists(atPath: at(stem, s).path) { stem = first + " \(i)"; i += 1 }
           if !folders.isEmpty { try FileManager.default.createDirectory(at: into, withIntermediateDirectories: true) }

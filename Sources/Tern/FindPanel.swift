@@ -12,7 +12,7 @@ final class FindPanel: NSView {
   let find = Field(icon: "magnifyingglass", numeric: false, help: "Find"), with = Field("", numeric: false, help: "Replace with"), scope = Dropdown(help: "Where to look")
   let count = label("", 11), lost = label("", 11), box = QuickScroll()
   private(set) var tune: Button!, shut: Button!, up: Button!, down: Button!, one: Button!, all: Button!
-  private enum Line { case head(String, Int), hit(FileSearch.Hit), place(Int), more(Int) }
+  private enum Line { case head(String, Int), sheet(Int), hit(FileSearch.Hit), place(Int), more(Int) }
   private var lines: [Line] = [], chosen = Set<Int>(), pivot: Int?, places: [Place] = [], away = 0, total = 0
   private(set) var busy = false; private var seen = -1, page = -1, source: FileSearch?, shown: [ObjectIdentifier] = [], watch: Timer?, keys: Any?, top: CGFloat = 0; private weak var lit: Node?
   // Read by the searching thread.
@@ -79,7 +79,9 @@ final class FindPanel: NSView {
   }
   private var names: [String] { editor.pages.items }
   private func took(_ groups: [FileSearch.Group]) {
-    var l: [Line] = []; places = []; away = 0; total = 0; busy = false
+    var l: [Line] = []; places = []; away = 0; total = 0; busy = false; let w = FileSearch.split(ask.words)
+    // "Search in Figma includes text layers, as well as layer and page names": Figma's release notes, October 2022.
+    if ask.everywhere, ask.kinds.isEmpty, !w.isEmpty { let p = names.indices.filter { i in w.allSatisfy { names[i].localizedCaseInsensitiveContains($0) } }; if !p.isEmpty { total += p.count; l.append(.head("Pages", p.count)); l += p.map(Line.sheet) } }
     for g in groups { total += g.total; if ask.everywhere { l.append(.head(names.indices.contains(g.page) ? names[g.page] : "", g.total)) }; for h in g.hits { l.append(.hit(h)) }; if g.total > g.hits.count { l.append(.more(g.total - g.hits.count)) } }
     show(l) }
   private func took(_ p: [Place], _ n: Int, more: Bool) { places = p; away = n; busy = more; list() }
@@ -94,9 +96,9 @@ final class FindPanel: NSView {
     box.list.set(l.map { if case .head = $0 { return .header }; return .item }); if was.isEmpty { box.top() } else { box.list.scroll(NSPoint(x: 0, y: min(at, max(0, box.list.frame.height - box.bounds.height)))) }; tell() }
 
   // MARK: The rows
-  private func id(_ i: Int) -> Int? { guard lines.indices.contains(i) else { return nil }; switch lines[i] { case .hit(let h): return h.node &* 4 &+ Int(h.kind.rawValue); case .place(let k): return places.indices.contains(k) ? places[k].id : nil; default: return nil } }
+  private func id(_ i: Int) -> Int? { guard lines.indices.contains(i) else { return nil }; switch lines[i] { case .hit(let h): return h.node &* 4 &+ Int(h.kind.rawValue); case .place(let k): return places.indices.contains(k) ? places[k].id : nil; case .sheet(let k): return -2 - k; default: return nil } }
   private func way(_ i: Int) -> (page: Int, path: [Int])? { guard lines.indices.contains(i) else { return nil }
-    switch lines[i] { case .hit(let h): return source.flatMap { f in f.page(h.node).map { ($0, f.path(h.node)) } }; case .place(let k): return places.indices.contains(k) && !places[k].trail.isEmpty ? (places[k].page, places[k].trail) : nil; default: return nil } }
+    switch lines[i] { case .hit(let h): return source.flatMap { f in f.page(h.node).map { ($0, f.path(h.node)) } }; case .place(let k): return places.indices.contains(k) && !places[k].trail.isEmpty ? (places[k].page, places[k].trail) : nil; case .sheet(let k): return (k, []); default: return nil } }
   private func home(_ i: Int) -> String? { guard lines.indices.contains(i), let f = source else { return nil }
     switch lines[i] { case .hit(let h): return f.screen(of: h.node).map { "In \($0)" }; case .place(let k): guard places.indices.contains(k) else { return nil }; let p = places[k]; return [p.linked ? "Follows a style" : p.reason, f.screen(of: p.host).map { "In \($0)" }].compactMap { $0 }.joined(separator: "\n"); default: return nil } }
   private func row(_ i: Int) -> QuickRow {
@@ -105,12 +107,13 @@ final class FindPanel: NSView {
     func cut(_ s: String, _ w: String?, _ o: String.CompareOptions) -> String { let t = s.split(whereSeparator: \.isNewline).joined(separator: " "); guard let w, let r = t.range(of: w, options: o), t.distance(from: t.startIndex, to: r.lowerBound) > 20 else { return t }; return "…" + t[t.index(r.lowerBound, offsetBy: -10)...] }
     switch lines[i] {
     case .head(let a, let n): return QuickRow(title: a, detail: n.formatted())
+    case .sheet(let k): return QuickRow(title: names.indices.contains(k) ? names[k] : "", icon: "doc", checked: on, blue: on, words: FileSearch.split(ask.words))
     case .more(let n): return QuickRow(title: "\(n.formatted()) more. Type more to narrow it down.", dim: true)
     case .hit(let h): let w = FileSearch.split(ask.words); return QuickRow(title: cut(f.title(h), w.first, .caseInsensitive), icon: h.kind == .text ? "tern.layer.text" : SearchPanel.icon(f.type(h.node)), checked: on, blue: on, words: w)
     case .place(let k): guard places.indices.contains(k) else { return QuickRow() }; let p = places[k], no = p.reason != nil || p.linked
       return QuickRow(title: cut(p.text.isEmpty ? p.name : p.text, ask.words, ask.exact ? .literal : [.literal, .caseInsensitive]), detail: p.hits > 1 ? "\(p.hits)" : "", icon: no ? "lock" : "tern.layer.text", checked: on, dim: no, blue: on, words: [ask.words]) } }
   private func tell() {
-    let n = lines.indices.contains(pivot ?? -1) && chosen.contains(pivot!) ? lines[0...pivot!].reduce(0) { a, l in switch l { case .hit, .place: return a + 1; default: return a } } : 0, any = lines.contains { switch $0 { case .hit, .place: return true; default: return false } }
+    let n = lines.indices.contains(pivot ?? -1) && chosen.contains(pivot!) ? lines[0...pivot!].reduce(0) { a, l in switch l { case .hit, .place, .sheet: return a + 1; default: return a } } : 0, any = lines.contains { switch $0 { case .hit, .place, .sheet: return true; default: return false } }
     count.stringValue = busy && total == 0 ? "" : chosen.count > 1 ? "\(chosen.count.formatted()) selected" : n > 0 ? "\(n.formatted()) of \(total.formatted())" : total == 0 ? "" : "\(total.formatted()) \(total == 1 ? "result" : "results")"
     up.isEnabled = any; down.isEnabled = any; guard ask.replacing else { if !lost.stringValue.isEmpty { lost.stringValue = ""; arrange() }; return }
     let l = places.filter { !$0.quiet }, no = l.filter { $0.reason != nil || $0.linked }.count, same = ask.words == ask.with
@@ -132,7 +135,7 @@ final class FindPanel: NSView {
   func step(_ d: Int) {
     let l = lines.indices.filter { id($0) != nil }; guard !l.isEmpty else { return }; let now = pivot.flatMap { p in l.firstIndex(of: p) }, i = l[now.map { ($0 + d + l.count) % l.count } ?? (d > 0 ? 0 : l.count - 1)]
     chosen = [i]; pivot = i; go(i); box.list.show(i); box.list.needsDisplay = true; tell(); let r = row(i); Spoken.say(r.title, box.list) }
-  private func go(_ i: Int) { guard let w = way(i) else { return }; shown = []; editor.browser.go(along: w.path, page: w.page) }
+  private func go(_ i: Int) { guard let w = way(i) else { return }; shown = []; if w.path.isEmpty { editor.pages.pick(w.page); return }; editor.browser.go(along: w.path, page: w.page) }
   private func nodes(_ l: Set<Int>) -> [Node] {
     guard let p = editor.canvas.page, let g = engine else { return [] }; let ways = l.sorted().compactMap(way).filter { $0.page == editor.pageIndex }.map(\.path)
     return g.sync { var had = Set<ObjectIdentifier>(); return ways.compactMap { w in Session.find(w, in: p).flatMap { $0.index == w.last && had.insert(ObjectIdentifier($0)).inserted ? $0 : nil } } } }

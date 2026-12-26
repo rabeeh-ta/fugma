@@ -68,6 +68,10 @@ extension Driver {
     case "dropped": log += "drop: \(l.drags?.last ?? "")\n"
     case "figmacopy":     // figmacopy <path> : what another app gets of the copied layers, also written to a file. After it only that is on the clipboard, as if it came from Figma
       let b = Share.board, t = CACurrentMediaTime(), kinds = (b.types ?? []).map(\.rawValue).filter { !$0.hasPrefix("dyn") }; if let d = b.data(forType: .html) { try? d.write(to: URL(fileURLWithPath: String(line.dropFirst(10)))); b.clearContents(); b.setData(d, forType: .html); log += String(format: "   for Figma: %d bytes in %.0f ms, ", d.count, (CACurrentMediaTime() - t) * 1000) + "\(FigmaBoard.has ? "layers" : "nothing") on the clipboard, was \(kinds)\n" } else { log += "   nothing for Figma, only \(kinds)\n" }
+    case "exportlist":     // exportlist : what the Export window shows; exportlist flip 0 ticks a row; exportlist run <folder> writes the files without asking
+      guard let v = editor.exportWindow else { log += "no Export window\n"; break }; if w.count > 2, w[1] == "flip", let i = Int(w[2]) { v.list.flip(i) }
+      if w.count > 2, w[1] == "run" { editor.shareOut.run(v.chosen, to: URL(fileURLWithPath: w[2])); break }
+      log += "export window: \(v.told)\n"; for r in v.list.rows { log += "  \(r.on ? "[x]" : "[ ]") \(r.name) | \(ExportRows.told(r)) | \(r.file) | picture \(r.look != nil)\n" }
     case "copied":     // copied : what other apps would get, and how large a picture is
       let b = Share.board, k = b.data(forType: .png).flatMap { NSBitmapImageRep(data: $0) }; log += "copied: \((b.types ?? []).map(\.rawValue).filter { !$0.hasPrefix("dyn") }) \(k.map { "\($0.pixelsWide) × \($0.pixelsHigh) pixels" } ?? "no picture") \(b.string(forType: .string)?.count ?? 0) letters\n"
     case "clipfile": let b = Share.board; b.clearContents(); if let d = try? Data(contentsOf: URL(fileURLWithPath: String(line.dropFirst(9)))) { b.setData(d, forType: .html) }; log += "from Figma: \(FigmaBoard.has)\n"      // clipfile <path> : as if this HTML had been copied in Figma

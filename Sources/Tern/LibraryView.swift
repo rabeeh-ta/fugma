@@ -31,7 +31,7 @@ final class Thumbs {
 }
 
 /// Everything the library panel shows for one file. Kept with the file's tab.
-final class LibraryData { var components: [Library.Component] = [], library = Library(), thumbs: Thumbs?, large: Thumbs?, named = false, ready = false, revision = -1, uses: ComponentUses?, unused = Set<Int>(), counts: [Int: Int] = [:], recent: [Int] = [], open = Set<String>() }
+final class LibraryData { var components: [Library.Component] = [], library = Library(), thumbs: Thumbs?, large: Thumbs?, named = false, ready = false, revision = -1, uses: ComponentUses?, unused = Set<Int>(), counts: [Int: Int] = [:], notes: [Int: String] = [:], recent: [Int] = [], open = Set<String>() }
 
 /// Components, and the file's colours, text styles and variables. Click a component to read about it and try it, a value to copy it.
 final class LibraryView: NSView {
@@ -111,7 +111,7 @@ final class LibraryView: NSView {
     guard let d = data, mode == .components ? d.named : d.ready else { box.list.empty = "Reading the file…"; box.list.set([]); return }
     var tall: [CGFloat] = []
     if mode == .components {
-      let list = d.components.filter { c in ok(c.name) && (!unusedOnly || unused(c)) }; var i = 0
+      let list = d.components.filter { c in (ok(c.name) || !w.isEmpty && ok(c.name + " " + (d.notes[c.node] ?? ""))) && (!unusedOnly || unused(c)) }; var i = 0
       if unusedOnly { lines.append(.head("Not used in this file", "\(list.count)")) }
       if w.isEmpty, !unusedOnly { let l = d.recent.compactMap { i in d.components.first { $0.node == i } }; if !l.isEmpty { lines.append(.head("Used last", "\(l.count)")); lines += l.map { .part($0, $0.name, 0) } } }
       while i < list.count { var k = i; while k < list.count, list[k].page == list[i].page { k += 1 }; lines.append(.head(pages.indices.contains(list[i].page) ? pages[list[i].page] : "", "\(k - i)")); lines += w.isEmpty && !unusedOnly ? PartShelf.lines(Array(list[i..<k]), page: list[i].page, open: opened).map { x in switch x { case .folder(let p, let n, let k, let d, let o): return .folder(path: p, name: n, count: k, deep: d, open: o); case .part(let c, let n, let d): return .part(c, n, d) } } : list[i..<k].map { .part($0, $0.name, 0) }; i = k }

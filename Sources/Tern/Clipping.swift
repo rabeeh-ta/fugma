@@ -10,8 +10,9 @@ extension Editor {
     guard let g = engine, !picked.isEmpty else { NSSound.beep(); return }; let l = picked, r = root, dots = canvas.dots, b = Share.board
     // What was copied before goes at once: a paste right after this one must not bring that. A large screen can take a while to draw, so it is done beside the window.
     b.clearContents(); let mark = b.changeCount
+    let slow = DispatchWorkItem { if b.changeCount == mark, let r { Toast.show("Copying as \(name)…", .info, in: r) } }; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: slow)
     DispatchQueue.global(qos: .userInitiated).async { let d = Result { try g.sync { try make(g.painter, l, dots) } }
-      DispatchQueue.main.async {
+      DispatchQueue.main.async { slow.cancel()
         // Something else was copied in the meantime.
         guard b.changeCount == mark else { return }
         switch d { case .success(let d): if name == "SVG", let t = String(data: d.data, encoding: .utf8) { Share.copy(t) } else { b.setData(d.data, forType: .png) }; if let r { Toast.show("Copied as \(name)", .done, in: r) }
@@ -50,6 +51,11 @@ extension Editor {
 
   // MARK: Locking
 
+  /// "Unlock all objects" in Actions: every locked layer of this page, also those a click can't reach.
+  @objc func unlockAll() {
+    guard ready, complete, let page = canvas.page else { NSSound.beep(); return }
+    helpers.beside("unlock", { g, pause -> [Node]? in g.scene.lockedLayers(on: page, pause) }) { [weak self] l in guard let self, let r = self.root else { return }
+      if l.isEmpty { Toast.show("Nothing is locked on this page", .info, in: r); return }; self.act { g in (try g.scene.change(l.map { ($0, [.look(.pinned(false))]) }), nil) }; Toast.show(l.count == 1 ? "1 layer unlocked" : "\(l.count.formatted()) layers unlocked", .done, in: r) } }
   @objc func toggleLocked() { let on = picked.contains { $0.p.pinned != true }; if !picked.isEmpty { change { n in [.look(.pinned(on))] } } }
   /// Shows, hides, locks or unlocks several rows of the list as one step.
   func sweep(_ l: [Node], locks: Bool, to on: Bool) { let l = l.flatMap(multi.mates); act(on: l) { g in (try g.scene.change(l.map { ($0, [locks ? .look(.pinned(on)) : .visible(on)]) }), nil) } }
@@ -92,7 +98,7 @@ extension Editor {
     func menu(_ t: String) -> NSMenu? { bar.items.first { $0.submenu?.title == t }?.submenu }
     func item(_ m: NSMenu?, _ t: String, _ a: Selector, _ k: String = "", _ f: NSEvent.ModifierFlags = .command) { let i = NSMenuItem(title: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = f; i.target = self; m?.addItem(i) }
     let e = menu("Edit"), r = menu("Arrange"); e?.addItem(.separator()); item(e, "Paste over selection", #selector(pasteOnTop), "v", [.command, .shift]); item(e, "Paste to replace", #selector(pasteInstead), "r", [.command, .shift]); item(e, "Copy as SVG", #selector(copySVG)); item(e, "CSS", #selector(copyCSS)); item(e, "iOS", #selector(copyIOS)); item(e, "Android", #selector(copyAndroid)); item(e, "Copy link to selection", #selector(copyLink), "l"); item(e, "Swap fill and stroke", #selector(swapPaints)); item(e, "Select inverse", #selector(selectOthers), "a", [.command, .shift])
-    item(r, "Tidy up", #selector(tidyPicked)); item(r, "Lock/Unlock selection", #selector(toggleLocked), "l", [.command, .shift]); item(menu("View"), "Snap to pixel grid", #selector(flipWhole), "'", [.command, .shift]); item(menu("View"), "Collapse layers", #selector(foldAll))
+    item(r, "Tidy up", #selector(tidyPicked)); item(r, "Lock/Unlock selection", #selector(toggleLocked), "l", [.command, .shift]); item(r, "Unlock all objects", #selector(unlockAll)); item(menu("View"), "Snap to pixel grid", #selector(flipWhole), "'", [.command, .shift]); item(menu("View"), "Collapse layers", #selector(foldAll))
     item(menu("View"), "Automatically detect icons", #selector(flipIcons))
     let go = menu("Go"); go?.addItem(.separator()); item(go, "Back to the Last View", #selector(viewBack), "\u{F702}", [.command, .control]); item(go, "Forward Again", #selector(viewForward), "\u{F703}", [.command, .control]) }
 }

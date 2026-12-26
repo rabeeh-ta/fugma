@@ -42,7 +42,8 @@ extension Scene {
     case .move(let l, let to): raw.shift(l, to: to)
     case .add(let t): try room(t, shown)
       if let x = Self.fresh(t) { guard knows("Effect", ["", "", "", "", "", "", "noiseSize", "noiseSize", "refractionRadius"][t]) else { throw Refusal(message: "This file is too old for that effect") }; raw.append(try plain(x)); break }
-      var x = Effect(); x.type = t; if t < 2 { x.offset = CGPoint(x: 0, y: t == 1 ? 4 : 2); x.radius = t == 1 ? 12 : 4; x.color = [0, 0, 0, 0.2] } else { x.radius = t == 2 ? 8 : 16; x.color = [0, 0, 0, 0.25] }; raw.append(try plain(x))
+      var x = Effect(); x.type = t; if t < 2 { x.offset = CGPoint(x: 0, y: 4) }; x.radius = 4; x.color = [0, 0, 0, 0.25]     // 372 blurs in the public samples still carry the shadow that they were first: 4 down, black at 25%, and blur 4 where nobody changed it
+      raw.append(try plain(x))
     case .remove(let i): guard raw.indices.contains(i) else { throw Refusal(message: "That effect isn't there any more") }; raw.remove(at: i)
     case .clear: raw = []
     case .kind(let i, let t): if shown.indices.contains(i), shown[i].type != t { try room(t, shown) }; var ch: [String: Data?] = ["type": u(t)]; if var x = Self.fresh(t) { if shown.indices.contains(i) { x.visible = shown[i].visible }; ch = ["radius": f(x.radius), "color": f(x.color[0], x.color[1], x.color[2], x.color[3]), "colorVar": nil, "authoredColor": nil, "blurOpType": nil].merging(settings(x)) { $1 }.merging(Self.effectLinks) { a, _ in a }; ch["type"] = u(t) }

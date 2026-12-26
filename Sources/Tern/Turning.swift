@@ -68,7 +68,7 @@ extension Editor {
   /// More ways to paste and to select, in the menu of a layer.
   func handMenu(_ m: NSMenu, _ own: Bool) {
     hands.press(); func item(_ t: String, _ a: Selector, _ k: String = "", _ f: NSEvent.ModifierFlags = [.command, .shift], on: Bool = true) { let i = m.addItem(withTitle: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = f; i.target = self; i.isEnabled = on }
-    let layers = Clip.waits; item("Paste here", #selector(pasteHere), on: canPaste); item("Paste over selection", #selector(pasteOnTop), "v", on: own && layers); item("Paste to replace", #selector(pasteInstead), "r", on: own && layers)
+    let layers = Clip.waits || Outside.hasLayers(Share.board); item("Paste here", #selector(pasteHere), on: canPaste); item("Paste over selection", #selector(pasteOnTop), "v", on: own && layers); item("Paste to replace", #selector(pasteInstead), "r", on: own && layers)
     m.addItem(.separator()); item("Select layer…", #selector(chooseUnder)); if picked.count > 1 { item("Tidy up", #selector(tidyPicked), "t", [.control, .option], on: own) } }
   /// Pastes with the top left corner where the pointer was when the menu opened. On a frame with auto layout the layers go in front of it, not into it: https://help.figma.com/hc/en-us/articles/4409078832791
   @objc func pasteHere() {

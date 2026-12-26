@@ -342,6 +342,8 @@ final class Browser: NSObject {
     let (f, prep) = fileSearch(s, g)
     s.queue.async { prep(); let c = g.sync { g.scene.heads }.isEmpty ? [] : g.scene.components(f)
       DispatchQueue.main.async { [weak self] in d.components = c; d.named = true; if self?.library.data === d { self?.library.show() } }     // no need to wait for the styles
+      // Searching looks at the descriptions too: https://help.figma.com/hc/en-us/articles/7938814091287
+      var told: [Int: String] = [:]; for k in stride(from: 0, to: c.count, by: 500) { g.shared { _ in told.merge(g.scene.notes(c[k..<min(c.count, k + 500)].map(\.node))) { a, _ in a } } }; let notes = told; DispatchQueue.main.async { d.notes = notes }
       let u = g.scene.componentUses { f in g.shared { _ in f() } }; var n: [Int: Int] = [:], no = Set<Int>(); for k in stride(from: 0, to: c.count, by: 1000) { g.shared { _ in for x in c[k..<min(c.count, k + 1000)] { let v = g.scene.copies(of: x.node, u); if v > 0 { n[x.node] = v } else if g.scene.isUnused(x.node, u) { no.insert(x.node) } } } }; let (counts, spare) = (n, no); DispatchQueue.main.async { [weak self] in d.uses = u; d.counts = counts; d.unused = spare; if self?.library.data === d { self?.library.show() } }
       g.run(urgent: true, keep: true) { let l = g.scene.library(); DispatchQueue.main.async { [weak self] in d.library = l; d.ready = true; if self?.library.data === d { self?.library.show() } } } }
   }
@@ -387,14 +389,15 @@ final class Browser: NSObject {
     if f == [.control, .shift], e.keyCode == 44 { shortcuts(); return true }
     return false
   }
-  @objc func pickTab(_ i: NSMenuItem) { let b = editor.top.browser; b.pick(i.tag == 9 ? b.strip.count - 1 : i.tag - 1) }
+  /// "Press ⌘1 to open the file browser, and ⌘2, 3, 4 to open subsequent tabs": Figma's release notes.
+  @objc func pickTab(_ i: NSMenuItem) { let b = editor.top.browser; if i.tag == 1 { b.goHome() } else { b.pick(i.tag == 9 ? b.strip.count - 1 : i.tag - 2) } }
   @objc func validateMenuItem(_ i: NSMenuItem) -> Bool {
     guard let a = i.action else { return true }; if player != nil, !Self.whilePlaying.contains(a), a != #selector(pickTab(_:)) { return false }
     let tabs = editor.top.browser.strip.count
     switch a {
     case #selector(hotspotHints): return player != nil || preview != nil
     case #selector(Editor.flipIcons): i.state = Prefs.icons ? .on : .off; return editor.ready
-    case #selector(pickTab(_:)): return i.tag == 9 ? tabs > 0 : i.tag <= tabs
+    case #selector(pickTab(_:)): return i.tag == 1 || (i.tag == 9 ? tabs > 0 : i.tag <= tabs + 1)
     case #selector(nextTab), #selector(previousTab): return tabs > 1 || session == nil && tabs > 0
     case #selector(reopenTab): return !closed.isEmpty
     case #selector(tabToWindow): return session != nil && tabs > 1
@@ -413,7 +416,7 @@ final class Browser: NSObject {
     // Plain keys are handled on the canvas, so they stay free for typing. Here they are only shown in the shortcut sheet.
     item(go, "Next frame", #selector(nextScreen)); item(go, "Previous frame", #selector(previousScreen)); item(go, "Next page", #selector(nextPage)); item(go, "Previous page", #selector(previousPage)); go.addItem(.separator())
     item(go, "Next Tab", #selector(nextTab), "\t", .control); item(go, "Previous Tab", #selector(previousTab), "\t", [.control, .shift])
-    let tabs = NSMenu(title: "Go to Tab"); for n in 1...9 { item(tabs, n == 9 ? "Last Tab" : "Tab \(n)", #selector(pickTab(_:)), "\(n)"); tabs.items.last!.tag = n }; let t = NSMenuItem(title: "Go to Tab", action: nil, keyEquivalent: ""); t.submenu = tabs; go.addItem(t)
+    let tabs = NSMenu(title: "Go to Tab"); for n in 1...9 { item(tabs, n == 1 ? "Home" : n == 9 ? "Last Tab" : "Tab \(n - 1)", #selector(pickTab(_:)), "\(n)"); tabs.items.last!.tag = n }; let t = NSMenuItem(title: "Go to Tab", action: nil, keyEquivalent: ""); t.submenu = tabs; go.addItem(t)
     let h = NSMenuItem(); h.submenu = go; bar.addItem(h)
     let win = NSMenu(title: "Window"), wi = NSMenuItem(); wi.submenu = win; item(win, "New Window", #selector(newWindow)); item(win, "Move Tab to New Window", #selector(tabToWindow)); item(win, "Open in Split Tab", #selector(splitTab)); item(win, "Separate Tabs", #selector(separateTabs)); for (t, a, k) in [("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), ("Zoom", #selector(NSWindow.performZoom(_:)), "")] { win.addItem(withTitle: t, action: a, keyEquivalent: k) }; bar.addItem(wi)
     let help = NSMenu(title: "Help"); item(help, "Keyboard shortcuts", #selector(shortcuts), "?", [.control, .shift]); let q = NSMenuItem(); q.submenu = help; bar.addItem(q)

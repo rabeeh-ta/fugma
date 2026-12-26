@@ -383,7 +383,9 @@ final class PointEditor: NSView {
       guard out.count == l.count else { return }; for (q, n) in zip(l, out) { q.0.node = n }; if !gone.isEmpty { let now = part; parts.removeAll { q in gone.contains { $0 === q } }; active = parts.firstIndex { $0 === now } ?? parts.count - 1; latest = active }; return }
     let m = l[0].1, home = home; var made: Node?
     let kind = tool.kind, look = PenStroke.look(kind, in: g), ink = ink(g), seed = wet.seed, line = landing?.made ?? nil
-    editor.act { _ in try g.scene.landed(in: home, at: pressed) { var n: Node!; let s = try g.scene.recorded { n = try line.map { try g.scene.draw($0.0, in: home, ink: ink, seed: seed) } ?? g.scene.draw(m, in: home, look: look, ink: ink) }; made = n; return (s, [n]) } }
+    editor.act { _ in try g.scene.landed(in: home, at: pressed) { var n: Node!; let s = try g.scene.recorded { n = try line.map { try g.scene.draw($0.0, in: home, ink: ink, seed: seed) } ?? g.scene.draw(m, in: home, look: look, ink: ink)
+      // "Pencil strokes no longer … disturbing auto layout in frames": what is drawn by hand stays where it was drawn.
+      if tool.free { try g.scene.leaveAlone(n) } }; made = n; return (s, [n]) } }
     if let made { PenStroke.drew(made, g, ink: ink, kind, stops: line?.1); node = made } }
   private func deleteAll() { let l = nodes; guard !l.isEmpty, let g = editor.engine else { return }; unpaint(); busy = true; parts = [OpenShape(nil)]; active = 0; latest = 0; editor.act { _ in (try g.scene.delete(l.flatMap(editor.multi.mates)), []) }; busy = false; if !tool.draws { editor.leavePoints() } else { load() } }
   /// Puts back what a drag that goes nowhere had changed.
@@ -406,10 +408,11 @@ final class PointEditor: NSView {
   private func run(_ f: (inout Network) -> Void) { finish(); guard chosenCount > 0 else { return }; each { if !chosen.isEmpty { change(f) } }; commit() }
   func remove(mend: Bool) { guard chosenCount > 0 else { return }; from = nil; each { let l = chosen; guard !l.isEmpty else { return }; chosen = []; change { $0.remove(l, mend: mend) } }; commit() }
   /// Two ends become one point when they lie together, or else get a line between them. With nothing chosen the only two ends there are.
-  func join() {
+  /// `smooth`: the line runs round through what was joined, instead of making a corner there.
+  func join(smooth: Bool = false) {
     finish(); let held = parts.indices.filter { !parts[$0].chosen.isEmpty }; if held.count > 1 { editor.say(Refusal("Choose two ends of the same shape to join")); return }; if let i = held.first { active = i }
     let e = shape.net.ends, l = chosen.isEmpty ? e : chosen.filter(e.contains); guard l.count == 2, let a = l.min(), let b = l.max() else { editor.say(Refusal("Choose two ends to join")); return }
-    if simd_length(shape.net.points[a].at - shape.net.points[b].at) < 1 { change { $0.join(b, to: a) }; chosen = [a] } else { change { $0.connect(a, b) } }; commit() }
+    if simd_length(shape.net.points[a].at - shape.net.points[b].at) < 1 { change { $0.join(b, to: a) }; chosen = [a] } else { change { $0.connect(a, b) }; if smooth { chosen = [a, b] } }; if smooth { round(2) }; commit() }
   /// Parts the line at a point.
   func open() { if chosenCount == 1, let k = parts.firstIndex(where: { !$0.chosen.isEmpty }) { active = k }; guard chosenCount == 1, let i = chosen.first else { editor.say(Refusal("Choose one point to open the line at")); return }; var n: Int?; change { n = $0.cut(i) }; if let n { chosen = [n]; commit() } else { editor.say(Refusal("The line already ends here")) } }
   func radius(_ r: CGFloat) { guard let g = editor.engine, chosenCount > 0 else { return }; each { if !chosen.isEmpty { try? g.scene.restyle(&shape, list, radius: max(r, 0)) } }; commit() }
@@ -424,7 +427,7 @@ final class PointEditor: NSView {
   /// The roundings the chosen points have.
   var radii: Set<CGFloat> { var r = Set<CGFloat>(); each { for i in chosen { r.insert(shape.radius(of: i)) } }; return r }
   private func entries() -> [MenuEntry] {
-    let some = chosenCount > 0; return [MenuEntry("Straight", enabled: some) { [weak self] in self?.straight() }, MenuEntry("Curved", enabled: some) { [weak self] in self?.curved(2) }, .separator, MenuEntry("Join", shortcut: "⌘J") { [weak self] in self?.join() }, MenuEntry("Open Here", enabled: chosenCount == 1) { [weak self] in self?.open() }, .separator,
+    let some = chosenCount > 0; return [MenuEntry("Straight", enabled: some) { [weak self] in self?.straight() }, MenuEntry("Curved", enabled: some) { [weak self] in self?.curved(2) }, .separator, MenuEntry("Join", shortcut: "⌘J") { [weak self] in self?.join() }, MenuEntry("Smooth join", shortcut: "⇧⌘J") { [weak self] in self?.join(smooth: true) }, MenuEntry("Open Here", enabled: chosenCount == 1) { [weak self] in self?.open() }, .separator,
       MenuEntry("Delete", shortcut: "⌫", enabled: some) { [weak self] in self?.remove(mend: false) }, MenuEntry("Delete and Close Gap", shortcut: "⇧⌫", enabled: some) { [weak self] in self?.remove(mend: true) }, .separator, MenuEntry("Done", shortcut: "Esc") { [weak self] in self?.editor.leavePoints() }] }
   func tell() { still.path = nil; show(); if editor.points === self { editor.showPointPanel(); if SideWindow.current?.aside.key == "stroke", editor.asides["stroke"]?.from != nil { editor.settle() } } }     // the stroke window has a list for the ends that are chosen
   /// Keys while points show. Everything it does not know goes on to the app.
@@ -442,7 +445,7 @@ final class PointEditor: NSView {
     case 51, 117: remove(mend: shift); return true
     case 123...126 where chosenCount > 0 && !cmd: let s: CGFloat = shift ? Prefs.step : Prefs.small, d = CGPoint(x: e.keyCode == 123 ? -s : e.keyCode == 124 ? s : 0, y: e.keyCode == 126 ? -s : e.keyCode == 125 ? s : 0); run { n in let v = self.own(d) - self.own(.zero); for i in self.chosen { n.points[i].at += v } }; return true
     default: break }
-    if cmd, c == "a" { chooseAll(); return true }; if cmd, c == "j" { join(); return true }
+    if cmd, c == "a" { chooseAll(); return true }; if cmd, !alt, c == "j" { join(smooth: shift); return true }
     if !cmd, !alt, !shift, c == "v" { editor.tool(); return true }
     if !cmd, !alt, !shift, !e.modifierFlags.contains(.control), c == "q", node != nil { editor.pointTool(.lasso); return true }
     if !cmd, !alt, !shift, !e.modifierFlags.contains(.control), c == "x", node != nil { editor.pointTool(.cut); return true }

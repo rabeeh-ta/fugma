@@ -54,7 +54,7 @@ final class Helpers: NSObject, NSMenuItemValidation {
     guard open, editor.complete, !editor.picked.isEmpty, let page = editor.canvas.page else { NSSound.beep(); return }; let l = editor.picked, most = 20_000
     beside("same", { g, pause in g.scene.alike(l, a, on: page, most: most, pause) }) { [weak self] found in
       guard let self, self.editor.picked.elementsEqual(l, by: ===) else { return }; let what = a.title.lowercased()
-      if found.isEmpty { self.tell(a == .component ? "Select an instance first" : a == .all ? "This layer has nothing to compare" : "This layer has no \(what)"); return }
+      if found.isEmpty { self.tell(a == .component ? "Select an instance first" : a == .variant ? "Select an instance of a variant first" : a == .all ? "This layer has nothing to compare" : "This layer has no \(what)"); return }
       if found.count <= l.count { self.tell("Nothing else on this page has the same \(what)"); return }
       self.pick(found); self.tell(found.count >= most ? "The first \(most.formatted()) layers with the same \(what)" : "\(found.count.formatted()) layers with the same \(what)", .done) }
   }
@@ -100,12 +100,7 @@ final class Helpers: NSObject, NSMenuItemValidation {
   }
 
   // MARK: Exporting everything that is set up
-  @objc func exportPage() {
-    guard open, editor.complete, let page = editor.canvas.page else { NSSound.beep(); return }
-    beside("exports", { g, pause in g.scene.exportable(on: page, pause) }) { [weak self] l in
-      guard let self else { return }; guard !l.isEmpty else { self.tell("No layer on this page has export settings"); return }
-      RunLoop.main.perform { self.editor.shareOut.start(l) } }
-  }
+  @objc func exportPage() { guard open else { NSSound.beep(); return }; editor.showExports() }
 
   // MARK: The right panel
   /// Called when the rest of the panel is there. What takes longer comes a moment later.
@@ -118,9 +113,9 @@ final class Helpers: NSObject, NSMenuItemValidation {
     if let m = menu("Edit") {
       let at = m.items.firstIndex { $0.action == #selector(Editor.copyPicture) }.map { $0 + 1 } ?? m.items.count
       let same = NSMenu(title: "Select all with"), h = NSMenuItem(title: "Select all with", action: nil, keyEquivalent: ""); h.submenu = same
-      for a in Alike.allCases { let i = item("Same " + a.title.lowercased(), #selector(selectSame(_:))); i.tag = a.rawValue; same.addItem(i) }
+      for a in Alike.allCases { let i = item("Select all with same " + a.title.lowercased(), #selector(selectSame(_:))); i.tag = a.rawValue; same.addItem(i) }
       for (k, i) in [item("Copy properties", #selector(copyLook), "c", [.command, .option]), item("Paste properties", #selector(pasteLook), "v", [.command, .option]), item("Rename…", #selector(renamePicked), "r"), h].enumerated() { m.insertItem(i, at: at + k) } }
-    if let m = menu("File") { m.insertItem(item("Export…", #selector(exportPage)), at: m.items.firstIndex { $0.action == #selector(Editor.exportLayers) }.map { $0 + 1 } ?? m.items.count) }
+    if let m = menu("File") { m.insertItem(item("Export…", #selector(exportPage), "e", [.command, .shift]), at: m.items.firstIndex { $0.action == #selector(Editor.exportLayers) }.map { $0 + 1 } ?? m.items.count) }
     if let m = menu("View") { for i in [item("Show pixel preview", #selector(flipPixelLook)), item("Pixel preview at 1x", #selector(pixelsOnce)), item("Pixel preview at 2x", #selector(pixelsTwice)), item("Pixel grid", #selector(flipPixels)), item("Show outlines", #selector(outlines)), item("Include hidden layers", #selector(flipWiresHidden)), item("Include object bounds", #selector(flipWiresBoxes))] { m.addItem(i) } }
   }
   func validateMenuItem(_ i: NSMenuItem) -> Bool {
@@ -134,7 +129,7 @@ final class Helpers: NSObject, NSMenuItemValidation {
   /// Keys on the canvas, before the tools get them: O alone draws ellipses.
   func key(_ e: NSEvent) -> Bool {
     let f = e.modifierFlags.intersection([.command, .option, .control, .shift]), c = e.charactersIgnoringModifiers?.lowercased() ?? ""; guard draws else { return false }
-    if c == "p", f == .control { flipPixelLook(); return true }
+    if c == "p", f == .control || f == [.command, .shift] { flipPixelLook(); return true }
     if e.keyCode == 39 || c == "'" || c == "\"", f == .shift || f == .command { flipPixels(); return true }
     guard c == "o", f == (Prefs.oldOutlines ? .shift : [.command, .shift]) else { return false }; flipWires(); return true }
   /// For a right-click.

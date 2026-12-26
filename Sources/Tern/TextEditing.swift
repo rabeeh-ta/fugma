@@ -171,7 +171,10 @@ final class TextEditing: NSView, NSTextInputClient {
     let f = e.modifierFlags.intersection([.command, .option, .control, .shift]); if window?.firstResponder === self, f.contains(.option), !f.contains(.command), !f.contains(.control) { keyDown(with: e); return true }     // accents
     if window?.firstResponder === self, f == [.command, .shift], shortcut(e) { return true }
     guard window?.firstResponder === self, e.modifierFlags.intersection([.command, .option, .control, .shift]) == .command else { return super.performKeyEquivalent(with: e) }
-    switch e.charactersIgnoringModifiers { case "a": selectAll(nil); case "b": bold(); case "i": bold(italic: true); case "u": toggle(1); default: return super.performKeyEquivalent(with: e) }
+    switch e.charactersIgnoringModifiers { case "a": selectAll(nil); case "b": bold(); case "i": bold(italic: true); case "u": toggle(1)
+      // One level deeper in a list, or back: https://help.figma.com/hc/en-us/articles/360040449773. Elsewhere these keys would move the layer and end the typing.
+      case "]": if model.list(selection) != 0 { change(.indent(1)) }; case "[": if model.list(selection) != 0 { change(.indent(-1)) }
+      default: return super.performKeyEquivalent(with: e) }
     return true
   }
   private func bold(italic: Bool = false) {

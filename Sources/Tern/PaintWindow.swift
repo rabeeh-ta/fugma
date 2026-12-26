@@ -252,9 +252,9 @@ final class PaintPicker: NSView {
   private func gradient(_ p: Paint, _ n: Node, _ list: PaintList, _ i: Int, _ e: Editor) -> [NSView] {
     let kind = Dropdown(help: "Kind of gradient"); kind.items = Array(Editor.kinds.dropFirst()); kind.index = p.type - 1; kind.pick = { [weak self] k in self?.apply(.kind(i, k + 1)) }
     let flip = Button("", icon: "arrow.left.arrow.right", .ghost, help: "Flip gradient") { [weak self, weak e] in guard let e, let s = self?.paint?.stops else { return }; let f = Stops.flipped(s, e.work.stop); e.work.stop = f.at; e.setStops(n, list, i, f.stops) }
-    let turn = Button("", icon: "rotate.right", .ghost, help: "Turn a quarter") { [weak self] in if let t = self?.paint?.transform { self?.apply(.transform(i, Stops.turned(t))) } }
+    let turn = Button("", icon: "rotate.right", .ghost, help: "Rotate gradient") { [weak self] in if let t = self?.paint?.transform { self?.apply(.transform(i, Stops.turned(t))) } }
     let b = StopBar(p.stops, at: e.work.stop); strip = b; stops = p.stops; e.work.bar = b; e.work.showStop = { [weak self] in guard let self, let e = editor else { return }; choose(e.work.stop) }
-    b.chosen = { [weak self] k in self?.choose(k) }; b.preview = { [weak self] s in self?.attempt(.stops(i, s)); self?.tell(s) }; b.commit = { [weak e] s in e?.setStops(n, list, i, s) }; b.remove = { [weak self] in self?.remove(self?.editor?.work.stop ?? 0) }; b.twice = { [weak self] in self?.mix(true) }
+    b.chosen = { [weak self] k in self?.choose(k) }; b.preview = { [weak self] s in self?.attempt(.stops(i, s)); self?.tell(s) }; b.commit = { [weak e] s in e?.setStops(n, list, i, s) }; b.remove = { [weak self] in self?.remove(self?.editor?.work.stop ?? 0) }; b.twice = { [weak self, weak e] in guard let e, let s = self?.paint?.stops, s.count > 1 else { return }; e.setStops(n, list, i, Stops.even(s)) }
     let words = title("Stops"), add = Button("", icon: "plus", .ghost, help: "Add a color in the widest gap") { [weak self, weak e] in guard let e, let s = self?.paint?.stops else { return }; let a = Stops.adding(s); e.work.stop = a.at; e.setStops(n, list, i, a.stops) }
     var l: [NSView] = []; for (k, s) in p.stops.enumerated() { l.append(row(k, s, p, n, list, i, e)) }
     let col = Self.column(l, 0); var all: NSView = col; let most = 6

@@ -11,7 +11,7 @@ func effectOrderTest(_ u: URL) throws -> Bool {
   /// How many of the points of a part are clearly darker or lighter than the ones beside them, from 0 to 1, and how many are painted at all.
   func look(_ r: CGRect, in p: Node, painter: Painter? = nil, step: Int = 90) -> (rough: Double, painted: Double) {
     guard let im = (painter ?? g.painter).render(p, r, scale: 2), let d = im.dataProvider?.data as Data? else { return (-1, -1) }; let w = im.width, h = im.height, row = im.bytesPerRow; var rough = 0, all = 0, seen = 0, ground = 0
-    func at(_ x: Int, _ y: Int) -> Int { Int(d[y * row + x * 4]) + Int(d[y * row + x * 4 + 1]) + Int(d[y * row + x * 4 + 2]) }; ground = 3 * 237
+    func at(_ x: Int, _ y: Int) -> Int { Int(d[y * row + x * 4]) + Int(d[y * row + x * 4 + 1]) + Int(d[y * row + x * 4 + 2]) }; ground = 3 * 245
     for y in 0..<h { for x in 1..<w { all += 1; if abs(at(x, y) - at(x - 1, y)) > step { rough += 1 }; if abs(at(x, y) - ground) > 12 { seen += 1 } } }; return (Double(rough) / Double(max(all, 1)), Double(seen) / Double(max(all, 1))) }
   func made(_ e: [Edit], _ kind: String = "ROUNDED_RECTANGLE") throws -> (Node, Step) { var n: Node!; let st = try s.recorded { n = try s.create(kind, name: "Box", in: page, frame: box); _ = try s.change([(n, (kind == "FRAME" ? [] : [.fill(white)]) + e)]) }; return (n, st) }
   func ground() -> Bool { let e = look(CGRect(x: 1000, y: 1000, width: 40, height: 40), in: page); return e.painted == 0 }; check("the ground is known", ground())

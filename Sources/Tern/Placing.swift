@@ -43,6 +43,20 @@ extension Editor {
     let v = canvas.visiblePage, c = CGPoint(x: v.midX, y: v.midY); if let n = canvas.taker(c) { place(l, at: c, in: n, follows: true) } }
   /// Pictures copied elsewhere. False when there are none.
   func pastePictures() -> Bool { let l = Outside.layers(on: Share.board); if l.isEmpty { return false }; placeInView(l); return true }
+  /// The same with its top left corner on that of what is selected, in front of it or in its place: https://help.figma.com/hc/en-us/articles/4409078832791
+  func pastePictures(over instead: Bool) -> Bool {
+    let all = Outside.layers(on: Share.board), l = picked; guard !all.isEmpty, !l.isEmpty, let g = engine else { return false }; let page = canvas.page
+    DispatchQueue.global(qos: .userInitiated).async { let made = Result { try all.map { try $0.arrival() } }
+      DispatchQueue.main.async { guard self.engine === g, self.canvas.page === page else { return }
+        switch made { case .failure(let e): self.say(e as? Refusal ?? Refusal("That picture can't be opened"))
+          case .success(let new): self.act { g in
+            /// Made where they would lie around a point, then moved so that their corner is where it belongs.
+            func put(_ p: Node, _ above: Node, _ corner: CGPoint) throws -> [Node] {
+              if let o = g.scene.obstacle(into: p) { throw o }; let r = try g.scene.place(new, at: corner, in: p, g.archive).1; let b = r.reduce(CGRect.null) { $0.union($1.pageFrame) }
+              if !p.arranges { _ = try g.scene.settle(r, from: r.map(\.pageFrame), to: r.map { $0.pageFrame.offsetBy(dx: corner.x - b.minX, dy: corner.y - b.minY) }) }; if let i = p.children.firstIndex(where: { $0 === above }) { _ = try g.scene.move(r, into: p, at: i + 1) }; return r }
+            if instead { return try g.scene.replace(l, box: .zero) { p, n, d in try put(p, n, d) } as (Step, [Node]?) }
+            var out: [Node] = []; let s = try g.scene.recorded { let t = g.scene.tops(l); guard let n = t.last, let p = n.parent else { throw Refusal("Select a layer first") }; out = try put(p, n, t.reduce(CGRect.null) { $0.union($1.pageFrame) }.origin) }; return (s, out) } } } }
+    return true }
 }
 
 /// Files dropped on the canvas. One picture let go over a shape fills it; anywhere else, or with Option held, pictures become layers of their own. An SVG always does.

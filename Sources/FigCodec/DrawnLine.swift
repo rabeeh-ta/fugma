@@ -17,6 +17,8 @@ extension Scene {
     else { if !l.dash.isEmpty { ch["dashPattern"] = encoded(l.dash.count) + l.dash.reduce(into: Data()) { $0.append(encoded($1)) } }; if !l.stops.isEmpty, l.stops.allSatisfy({ $0.count == 3 }), !q.shape.net.forks { ch.merge(try fields(n, .widths(l.stops.map { .init(at: $0[0], up: $0[1], down: $0[2]) }))) { $1 } } }
     if ch["strokeSeed"] != nil { ch.merge(try fields(n, .seed(seed))) { $1 } }; guard !ch.isEmpty else { return n }
     let z = n.p.size; try patch(n.index, ch); n.p = try load(n.index); n.p.size = z; try centre(n); n.dirty(); return n }
+  /// A layer that was only just made in a frame with auto layout stays where it is, before that frame puts its layers in order again.
+  public func leaveAlone(_ n: Node) throws { guard n.parent?.arranges == true, n.p.absolute != true else { return }; try patch(n.index, ["stackPositioning": enumeration("StackPositioning", "ABSOLUTE")]); n.p.absolute = true; n.dirty() }
   /// The brush of a look with all that belongs to it. One of our own is put in the file first. nil when the look has none.
   func laid(_ l: PenLook, _ seed: UInt64?) throws -> RoughChange? {
     guard let b = brush(for: l) else { return nil }; let g = try b.own.map { k -> GUID in var id: GUID = 0; _ = try step { s in id = try addBrush(k, s) }; return id } ?? b.id!; var t: Rough.Scatter?

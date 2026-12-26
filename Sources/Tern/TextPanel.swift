@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 /// Font, size, spacing, alignment and colour of a text layer, or of the letters selected while typing.
 final class TextPanel: NSStackView {
   /// New text starts out like the last new text.
-  static var lastStyle: TextStyle = { var s = TextStyle(); s.family = Fonts.has("Inter", "Regular") ? "Inter" : "Helvetica Neue"; s.size = 16; s.color = [0, 0, 0, 1]; return s }()
+  static var lastStyle: TextStyle = { var s = TextStyle(); s.family = Fonts.has("Inter", "Regular") ? "Inter" : "Helvetica Neue"; s.size = 12; s.color = [0, 0, 0, 1]; return s }()
   /// Someone chose a color for the last new text. Until then a new one is black, or white on something dark.
   static var inked = false
   private static var families: [String] = [], loading = false

@@ -9,7 +9,7 @@ struct LibraryEntry {
   var title: String { FieldVariable.short(name) }
   /// Styles go anywhere, variables where they are offered. The one that is there `now` stays in the list.
   func fits(_ use: String?, _ now: GUID?) -> Bool { isStyle || id == now || use.map(uses.contains) ?? true }
-  func has(_ w: String) -> Bool { name.localizedCaseInsensitiveContains(w) || words.localizedCaseInsensitiveContains(w) || about?.source?.localizedCaseInsensitiveContains(w) == true }
+  func has(_ w: String) -> Bool { name.localizedCaseInsensitiveContains(w) || words.localizedCaseInsensitiveContains(w) || about?.source?.localizedCaseInsensitiveContains(w) == true || note.localizedCaseInsensitiveContains(w) }
   var words: String { if let a = about { return a.brief }; return color.map { ColourCode.text($0.parts, $0.alphaComponent, .hex) } ?? (paint?.isGradient == true ? "Gradient" : style != nil ? "Image" : "No color") }
   private static var last: [LibraryEntry] = []; private static weak var of: Engine?
   /// Reads them beside the window. What was read last is given at once, so the list never opens empty twice.

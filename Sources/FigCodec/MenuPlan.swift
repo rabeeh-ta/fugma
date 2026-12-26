@@ -31,8 +31,8 @@ public enum MenuPlan {
   public static let layer: [MenuSlot] = [
     "Copy", "Paste here", "Paste to replace", .more("Copy/Paste as", [.more("Copy as code", ["CSS", "iOS", "Android"]), "Copy as SVG", "Copy as PNG", "Copy link to selection", "", "Copy properties", "Paste properties"]), "",
     "Select layer", "Move to page", "", "Bring to front", "Send to back", "",
-    "Group selection", "Frame selection", "Ungroup", "Rename", "Flatten", "Outline stroke", "Split vector", .more("Create brush", ["Stretch brush", "Scatter brush"]), "Use as mask", "Remove mask", "",
-    "Add auto layout", "Remove auto layout", .more("More layout options", ["Suggest auto layout", "Remove all auto layout"]), "Create component", "Wrap in new slot", "Convert to slot", "Detach instance", "Reset all changes", .more("Swap instance", ["Related components"]), .more("Main component", ["Go to main component", "Restore main component", "Push changes to main component", "Add variant"]), "",
+    "Group selection", "Frame selection", "Wrap in new section", "Ungroup", "Rename", "Flatten", "Outline stroke", "Split vector", .more("Create brush", ["Stretch brush", "Scatter brush"]), "Use as mask", "Remove mask", "",
+    "Add auto layout", "Remove auto layout", .more("More layout options", ["Suggest auto layout", "Remove all auto layout"]), "Create component", "Wrap in new slot", "Convert to slot", "Detach instance", "Reset all changes", .more("Swap instance", ["Related components"]), .more("Main component", ["Go to main component", "Restore main component", "Push changes to main component", "Add variant"]), "Check designs", "",
     "Show/Hide", "Lock/Unlock", "", "Flip horizontal", "Flip vertical"]
 
   /// The menus of the app. What only this app has comes last in the menu it fits.
@@ -48,7 +48,7 @@ public enum MenuPlan {
     ("Object", ["Group selection", "Frame selection", "Ungroup", "Wrap in new section", "Use as mask", "", "Add auto layout", "Suggest auto layout", "Remove auto layout", "Remove all auto layout", "Update layout version for selection", "Update layout version for page", "Resize to fit", "", "Create component", "Create multiple components", "Reset all changes", "Detach instance",
       .more("Main component", ["Go to main component", "Restore main component", "Push changes to main component", "Return to instance"]), "Wrap in new slot", "Convert to slot", "Combine as variants", "Add variant", "", "Bring to front", "Bring forward", "Send backward", "Send to back", "",
       "Flip horizontal", "Flip vertical", "", "Rotate 180°", "Rotate 90° left", "Rotate 90° right", "", "Flatten", "Outline stroke", .more("Boolean groups", ["Union", "Subtract", "Intersect", "Exclude"]), "",
-      "Show/Hide selection", "Lock/Unlock selection", "", "Collapse layers", "Rename…", "Remove fill", "Remove stroke", "Swap fill and stroke", "",
+      "Show/Hide selection", "Lock/Unlock selection", "Unlock all objects", "", "Collapse layers", "Rename…", "Remove fill", "Remove stroke", "Swap fill and stroke", "",
       "Mark as ready for dev", "Replace every use…", "Reset slot", .more("Repeat", ["Radial repeat", "Linear repeat, horizontal", "Linear repeat, vertical"])]),
     ("Text", ["Bold", "Italic", "Underline", "Strikethrough", "Create link", "", "Bulleted list", "Numbered list", "", .more("Alignment", ["Text align left", "Text align center", "Text align right", "Text align justified", "", "Text align top", "Text align middle", "Text align bottom"]),
       .more("Text direction", ["Left to right", "Right to left"]), .more("Case", ["Original case", "Uppercase", "Lowercase", "Title case", "Small caps"]), "", "Spell check"]),

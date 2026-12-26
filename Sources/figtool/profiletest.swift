@@ -28,7 +28,7 @@ func profileTest(_ dir: URL) throws -> Bool {
   let warm: [CGFloat] = [0.8, 0.4, 0.3, 1], cool: [CGFloat] = [0.2, 0.5, 0.9, 1], leaf: [CGFloat] = [0.1, 0.7, 0.4, 1]
   let a = try x.box(CGRect(x: 0, y: 0, width: 40, height: 40), warm, [.opacity(0.5)]), solid = try x.box(CGRect(x: 60, y: 0, width: 40, height: 40), warm)
   let fade = try x.box(CGRect(x: 120, y: 0, width: 40, height: 40), warm); try x.set(fade, .paint(.fills, .kind(0, 1))); try x.set(fade, .paint(.fills, .stops(0, [(warm, 0), ([0.2, 0.5, 0.9, 0.4], 1)])))
-  let gray = try x.box(CGRect(x: 180, y: 0, width: 40, height: 40), [0.5, 0.5, 0.5]), cast = try x.box(CGRect(x: 240, y: 0, width: 40, height: 40), [1, 1, 1], [.effect(.add(1)), .effect(.color(0, Array(warm.prefix(3))))])
+  let gray = try x.box(CGRect(x: 180, y: 0, width: 40, height: 40), [0.5, 0.5, 0.5]), cast = try x.box(CGRect(x: 240, y: 0, width: 40, height: 40), [1, 1, 1], [.effect(.add(1)), .effect(.radius(0, 12)), .effect(.color(0, Array(warm.prefix(3))))])
   let line = try x.box(CGRect(x: 300, y: 0, width: 40, height: 40), [1, 1, 1], [.paint(.strokes, .add), .paint(.strokes, .color(0, cool)), .strokeWeight(6)])
   let styled = try x.box(CGRect(x: 360, y: 0, width: 40, height: 40), warm); let style = try s.newStyle("Warm", from: styled, .fill).1
   let set = try s.modes.addSet("Theme", modes: ["Light"]).1, ink = try s.modes.add([.init("ink", .color, [.color(warm)])], to: set).1[0], bound = try x.box(CGRect(x: 420, y: 0, width: 40, height: 40), black); try x.set(bound, .paint(.fills, .follow(0, ink))); x.check("follows the variable", close(bound.p.fills?.first?.color, warm))

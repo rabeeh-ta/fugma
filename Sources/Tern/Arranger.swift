@@ -80,7 +80,8 @@ final class Arranger {
     // Pressing on something already selected keeps the whole selection, so it can be dragged.
     if let n, has || (!deep && chosen.contains { $0.isInside(n) && $0.pageFrame.contains(p) }) {
       if has { onClick = [n] }; job = .move; return }
-    if let n, plain(n), !deep || (e.clickCount == 1 && n.parent === canvas.page) { onClick = [n]; job = .marquee(n, deep: deep); if !chosen.isEmpty { pick([]) }; return }
+    // "Use deep select to select a nested child layer or the top-level frame": without ⌘ a click there only takes one while another one is selected.
+    if let n, plain(n), !deep || (e.clickCount == 1 && n.parent === canvas.page) { onClick = deep || n.p.type == "SECTION" || chosen.contains(where: { plain($0) && $0.p.type == "FRAME" }) ? [n] : []; job = .marquee(n, deep: deep); if !chosen.isEmpty { pick([]) }; return }
     pick(n.map { [$0] } ?? [])
     job = n != nil ? .move : canvas.page.map { .marquee($0, deep: deep) }
   }

@@ -59,7 +59,7 @@ enum KeyUse {
     guard !e.isARepeat else { return }; let m = KeyMap.mods(e.modifierFlags); if typing, m.isDisjoint(with: [.command, .control]) { return }
     let named: [UInt16: String] = [36: "↩", 76: "↩", 48: "⇥", 49: "Space", 53: "Esc", 51: "⌫", 117: "⌫", 123: "←", 124: "→", 125: "↓", 126: "↑", 116: "Pg↑", 121: "Pg↓", 97: "F6", 24: "+", 27: "−"]
     if (123...126).contains(e.keyCode) { did([[]: "Arrows", .shift: "⇧ arrows", .command: "⌘ arrows", [.shift, .command]: "⇧⌘ arrows"][m] ?? "") }
-    if let d = Int(e.charactersIgnoringModifiers ?? ""), m.isEmpty { did(d == 0 ? "0" : "1 – 9"); return }; if m == .command, let d = Int(e.charactersIgnoringModifiers ?? ""), (1...8).contains(d) { did("⌘1 – ⌘8"); return }
+    if let d = Int(e.charactersIgnoringModifiers ?? ""), m.isEmpty { did(d == 0 ? "0" : "1 – 9"); return }; if m == .command, let d = Int(e.charactersIgnoringModifiers ?? ""), (1...8).contains(d) { did(d == 1 ? "⌘1" : "⌘2 – ⌘8"); return }
     if m.contains(.option), !m.contains(.command), !m.contains(.control), let s = [43: "<", 47: ">"][e.keyCode] { did(m.signs + s); return }; if m.contains(.command), m != .command, let s = [43: "<", 47: ">"][e.keyCode] { did(m.signs + s); return }
     let k = named[e.keyCode] ?? KeyTurner.writes(KeyPress(e.keyCode)).uppercased(); if m.signs + k == Helpers.outlineKeys { did("⇧⌘O") } else if k == "+" || k == "−" { did(k) } else { did(m.signs + k); if m == [.control, .shift], k == "/" { did("⌃⇧?") } } }
 }

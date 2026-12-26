@@ -29,7 +29,7 @@ final class Canvas: NSView {
   private let liveLock = NSLock(); private var live = Set<Int>()
   private func isLive(_ t: Int) -> Bool { liveLock.lock(); defer { liveLock.unlock() }; return live.contains(t) }
   private let world = CALayer(), outline = CAShapeLayer(), handle = CAShapeLayer(), preview = CALayer()
-  private let pixels = CAShapeLayer(), hoverLine = CAShapeLayer(), twinLine = CAShapeLayer(), badge = CATextLayer()
+  private let pixels = CAShapeLayer(), hoverLine = CAShapeLayer(), twinLine = CAShapeLayer(), parentLine = CAShapeLayer(), badge = CATextLayer()
   private(set) var hovered: Node?; private var glowing: [Node] = []
   private let gaps = CAShapeLayer(), gapText = [CATextLayer(), CATextLayer()]
   private(set) var distances: [Int] = []
@@ -69,12 +69,12 @@ final class Canvas: NSView {
 
   override init(frame: NSRect) {
     super.init(frame: frame); wantsLayer = true; themed { v in v.layer?.backgroundColor = ((v as? Canvas)?.aside ?? Look.ground).cgColor }; layer!.masksToBounds = true
-    for l in [preview, world, pixels, names.root, curtain, hoverLine, twinLine, outline, handle, badge, gaps] + gapText as [CALayer] { l.actions = ["position": NSNull(), "transform": NSNull(), "sublayers": NSNull(), "path": NSNull(), "bounds": NSNull(), "contents": NSNull(), "hidden": NSNull()]; layer!.addSublayer(l) }
+    for l in [preview, world, pixels, names.root, curtain, parentLine, hoverLine, twinLine, outline, handle, badge, gaps] + gapText as [CALayer] { l.actions = ["position": NSNull(), "transform": NSNull(), "sublayers": NSNull(), "path": NSNull(), "bounds": NSNull(), "contents": NSNull(), "hidden": NSNull()]; layer!.addSublayer(l) }
     curtain.fillRule = .evenOdd; curtain.fillColor = NSColor(white: 0.08, alpha: 1).cgColor; curtain.isHidden = true
     outline.fillColor = nil; outline.strokeColor = Look.mark.cgColor; outline.lineWidth = 1.5
     handle.fillColor = NSColor.white.cgColor; handle.strokeColor = Look.mark.cgColor
     pixels.fillColor = nil; pixels.strokeColor = NSColor(white: 0.5, alpha: 0.28).cgColor
-    hoverLine.fillColor = nil; hoverLine.strokeColor = Look.mark.withAlphaComponent(0.65).cgColor; hoverLine.lineWidth = 1; twinLine.fillColor = nil; twinLine.strokeColor = Look.mark.withAlphaComponent(0.5).cgColor; twinLine.lineWidth = 1.5
+    parentLine.fillColor = nil; parentLine.lineWidth = 1; parentLine.lineDashPattern = [1, 2]; hoverLine.fillColor = nil; hoverLine.strokeColor = Look.mark.withAlphaComponent(0.65).cgColor; hoverLine.lineWidth = 1; twinLine.fillColor = nil; twinLine.strokeColor = Look.mark.withAlphaComponent(0.5).cgColor; twinLine.lineWidth = 1.5
     badge.font = UI.font(11, .semibold); badge.fontSize = 11; badge.alignmentMode = .center; badge.cornerRadius = 4; badge.backgroundColor = Look.mark.cgColor; badge.foregroundColor = NSColor.white.cgColor; badge.contentsScale = 2; badge.isHidden = true
   }
   required init?(coder: NSCoder) { nil }
@@ -104,7 +104,7 @@ final class Canvas: NSView {
     guard !preview.isHidden else { return }; guard let a = previewAt else { preview.isHidden = true; return }; let k = zoom / a.zoom
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
     preview.frame = CGRect(x: (a.origin.x - origin.x) * zoom, y: (a.origin.y - origin.y) * zoom, width: a.size.width * k, height: a.size.height * k) }
-  func reset() { generation += 1; hovered = nil; glowing = []; hoverLine.path = nil; twins = []; twinsOf = []; twinLine.path = nil; tiles.values.forEach { $0.removeFromSuperlayer() }; tiles = [:]; pending = [:]; ranks = [:]; needed = []; stale = []; selected = nil; names.clear(); liveLock.lock(); live = []; liveLock.unlock() }
+  func reset() { generation += 1; hovered = nil; glowing = []; hoverLine.path = nil; twins = []; twinsOf = []; twinLine.path = nil; parentLine.path = nil; tiles.values.forEach { $0.removeFromSuperlayer() }; tiles = [:]; pending = [:]; ranks = [:]; needed = []; stale = []; selected = nil; names.clear(); liveLock.lock(); live = []; liveLock.unlock() }
   func invalidate(_ r: CGRect) { invalidate([r]) }
   func invalidate(_ list: [CGRect]) {
     for k in Set(tiles.keys).union(pending.keys) where list.contains(where: rect(k).intersects) { stale.insert(k); pending[k] = nil }
@@ -340,8 +340,14 @@ final class Canvas: NSView {
   }
   /// Choosing and placing with the keyboard.
   private(set) lazy var byKey = KeyCursor(self)
+  /// "Parent components are now highlighted on the canvas with a dotted line when selected": the frame around what is selected.
+  private func showParent() {
+    var f: Node?; if !texting, drawing == nil, shape == nil, !arranger.isDragging, let p = selection.first?.parent, ["FRAME", "SYMBOL", "INSTANCE"].contains(p.p.type ?? ""), !p.isGroup, selection.prefix(2000).allSatisfy({ $0.parent === p }) { f = p }
+    guard let f, let z = f.p.size else { if parentLine.path != nil { parentLine.path = nil }; return }
+    let t = f.toPage, l = CGMutablePath(); l.addLines(between: [CGPoint.zero, CGPoint(x: z.width, y: 0), CGPoint(x: z.width, y: z.height), CGPoint(x: 0, y: z.height)].map { let q = $0.applying(t); return CGPoint(x: (q.x - origin.x) * zoom, y: (q.y - origin.y) * zoom) }); l.closeSubpath()
+    CATransaction.begin(); CATransaction.setDisableActions(true); parentLine.strokeColor = marking([f], dark: names.darkPage).cgColor; parentLine.path = l; CATransaction.commit() }
   func drawSelection() {
-    defer { byKey.place() }
+    defer { byKey.place(); showParent() }
     defer { if let t = tracks, !t.isHidden { t.needsDisplay = true } }
     defer { arranger.pivot.place(); onOverlay(); if shape != nil { onToolView() }; ties.place(); knobs?.needsDisplay = true; if let h = handles, !h.isHidden { h.needsDisplay = true }; arrows?.place() }
     if hovered != nil { hover(hovered) } else if !glowing.isEmpty { glow(glowing) }; if shifted || twinLine.path != nil { showTwins() }
@@ -451,9 +457,12 @@ final class Canvas: NSView {
   private func pan(_ e: NSEvent) { let k = zoom * UI.scale; origin.x -= e.deltaX / k; origin.y -= e.deltaY / k; moved() }
   // Holding the scroll wheel moves the view, whatever tool is chosen. Selection and typing stay as they are.
   private var wheeling = false
-  override func otherMouseDown(with e: NSEvent) { if e.buttonNumber == 3 || e.buttonNumber == 4 { onSide(e.buttonNumber == 3 ? -1 : 1); return }; guard e.buttonNumber == 2, !panning, !wheeling else { super.otherMouseDown(with: e); return }; wheeling = true; hover(nil); NSCursor.closedHand.push() }
+  override func otherMouseDown(with e: NSEvent) { if e.buttonNumber == 3 || e.buttonNumber == 4 { onSide(e.buttonNumber == 3 ? -1 : 1); return }; guard e.buttonNumber == 2, !panning, !wheeling else { super.otherMouseDown(with: e); return }; wheeling = true; wheelFrom = e.locationInWindow; hover(nil); NSCursor.closedHand.push() }
   override func otherMouseDragged(with e: NSEvent) { guard wheeling, e.buttonNumber == 2 else { super.otherMouseDragged(with: e); return }; NSCursor.closedHand.set(); pan(e) }
-  override func otherMouseUp(with e: NSEvent) { guard wheeling, e.buttonNumber == 2 else { super.otherMouseUp(with: e); return }; wheeling = false; NSCursor.pop(); window?.invalidateCursorRects(for: self) }
+  override func otherMouseUp(with e: NSEvent) { guard wheeling, e.buttonNumber == 2 else { super.otherMouseUp(with: e); return }; wheeling = false; NSCursor.pop(); window?.invalidateCursorRects(for: self)
+    // "Open selected links using middle-click": a press that doesn't move the view.
+    if let q = wheelFrom, hypot(e.locationInWindow.x - q.x, e.locationInWindow.y - q.y) < 3, let l = link(at: pagePoint(e)) { onFollow(l.spot.goal) }; wheelFrom = nil }
+  private var wheelFrom: NSPoint?
   // With that setting the right button moves the view, and opens the menu when it is let go in the same place.
   private var right: (at: NSPoint, moved: Bool)?
   override func rightMouseDown(with e: NSEvent) { guard Prefs.rightPans, only == nil else { super.rightMouseDown(with: e); return }; window?.makeFirstResponder(self); right = (e.locationInWindow, false) }
@@ -488,8 +497,10 @@ final class Canvas: NSView {
     if let w = drawing, let type = shape {
       var g = ghost ?? CGRect(origin: w.start, size: .zero); drawing = nil; ghost = nil; arranger.clear()
       var top = type == "FRAME" && ["CANVAS", "SECTION"].contains(w.parent.p.type ?? "")
+      // "The first frame on an empty page lands at 0, 0": a click with the Frame tool, not one that is drawn.
+      if top, g.width < 1, g.height < 1, w.parent.p.type == "CANVAS", !w.parent.hasChildren { g.origin = .zero; let z = frameSize ?? CGSize(width: 100, height: 100); DispatchQueue.main.async { [weak self] in guard let self, let f = self.selectionFrame, !self.visiblePage.contains(f) else { return }; self.fit(CGRect(origin: .zero, size: z)) } }
       if top, g.width < 1, g.height < 1, let z = frameSize { g.size = z }     // a click makes a frame like the last one
-      if type != "TEXT", g.width < 1 || g.height < 1 { g = CGRect(origin: w.start, size: CGSize(width: max(g.width, 100), height: max(g.height, 100))) }   // a click places a default size
+      if type != "TEXT", g.width < 1 || g.height < 1 { g = CGRect(origin: g.origin, size: CGSize(width: max(g.width, 100), height: max(g.height, 100))) }   // a click places a default size
       let home = type == "SECTION" ? w.parent : taking(g, from: w.parent, words: type == "TEXT"); if type == "FRAME" { top = ["CANVAS", "SECTION"].contains(home.p.type ?? "") }
       if top { frameSize = g.size }; onDraw(type, g, home); return
     }

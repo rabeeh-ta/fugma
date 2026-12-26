@@ -19,6 +19,8 @@ public enum Stops {
   public static func colouring(_ l: [Stop], _ k: Int, _ c: [CGFloat]) -> [Stop] { guard l.indices.contains(k) else { return l }; var s = l; s[k].0 = c.count > 3 ? c : Array(c.prefix(3)) + [l[k].0.count > 3 ? l[k].0[3] : 1]; return s }
   /// The other way round, with the chosen one still chosen.
   public static func flipped(_ l: [Stop], _ k: Int = 0) -> (stops: [Stop], at: Int) { (l.reversed().map { ($0.0, 1 - $0.1) }, max(l.count - 1 - k, 0)) }
+  /// The same colors, as far apart from each other. A double click on one does that: Little Big Updates, August 2022.
+  public static func even(_ l: [Stop]) -> [Stop] { let s = ordered(l).stops; return s.enumerated().map { ($0.element.0, s.count < 2 ? $0.element.1 : CGFloat($0.offset) / CGFloat(s.count - 1)) } }
   /// A quarter turn about the middle of the layer, in the layer's own box.
   public static func turned(_ t: CGAffineTransform) -> CGAffineTransform { CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: 1).concatenating(t) }
 }

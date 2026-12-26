@@ -59,7 +59,7 @@ final class Hands {
     switch (f, Int(e.keyCode)) {
     case (.shift, 29): editor.actual(); return true
     case ([], 24), (.shift, 24), ([], 69): editor.zoomIn(); return true
-    case ([], 27), ([], 78): editor.zoomOut(); return true
+    case ([], 27), (.shift, 27), ([], 78): editor.zoomOut(); return true
     case ([], 6): editor.canvas.arranger.zooming = true; return true
     case (.option, 37): editor.foldAll(); return true
     case ([.control, .shift], 1): editor.tool(shape: "SLICE"); return true
@@ -151,7 +151,8 @@ extension Editor {
   @objc func foldAll() { layers.collapseItem(nil, collapseChildren: true) }
   /// Pastes where the selected layers are, in front of them or in their place.
   func pasteOver(instead: Bool) {
-    guard let g = engine, !picked.isEmpty else { return }; guard let c = Clip.ready else { say(FigmaBoard.trouble ?? Refusal("Copy a layer first, then paste it here")); return }; let here = c.engine === g
+    guard let g = engine else { return }; if picked.isEmpty { if instead { say(Refusal("Select the layer to replace first")) } else { paste(nil) }; return }
+    guard let c = Clip.ready else { if FigmaBoard.trouble == nil, pastePictures(over: instead) { return }; say(FigmaBoard.trouble ?? Refusal("Copy a layer first, then paste it here")); return }; let here = c.engine === g
     actEach { [self] g in let l = g.scene.tops(picked); guard let n = l.last, let p = n.parent else { throw Refusal("Select a layer first") }
       if instead { return try g.scene.replace(l, box: c.box) { p, n, d in let t = CGAffineTransform(translationX: d.x, y: d.y); return try c.paste(g, into: p, above: n) { $0.concatenating(t) }.1 } }
       if let o = g.scene.obstacle(into: p) { throw o }
