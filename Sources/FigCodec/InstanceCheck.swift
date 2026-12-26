@@ -3,6 +3,11 @@ import CoreGraphics
 
 /// Changes layers inside component copies the way the app does, takes them back, exports, reopens and compares. For figtool.
 public enum InstanceCheck {
+  /// The first lines in which two looks differ, without the words of any text.
+  private static func apart(_ x: [String], _ y: [String]) -> String {
+    if x == y { return "" }; var out = " (\(x.count) and \(y.count) lines)"
+    for (i, (p, q)) in zip(x, y).enumerated() where p != q { let k = zip(p, q).prefix { $0 == $1 }.count, cut = { (s: String) in String(s.dropFirst(max(0, k - 60)).prefix(150)) }; out += "\n    line \(i): \(cut(p))\n         and: \(cut(q))"; if out.count > 900 { break } }
+    return out }
   public static func run(_ scene: Scene, _ zip: Archive, page n: Int, out: URL) throws -> Bool {
     setvbuf(stdout, nil, _IOLBF, 0); var bad = 0; func say(_ ok: Bool, _ s: String) { print(ok ? "pass" : "FAIL", s); if !ok { bad += 1 } }
     let page = try scene.page(n), painter = Painter(scene, zip); scene.shown = page; 
@@ -33,8 +38,8 @@ public enum InstanceCheck {
         let a = whole(host); let s: Step; do { s = try f() } catch { say(false, "\(kind) \(what) \(id): \(error)"); return }
         let shown = ok(), now = whole(host), fresh = try whole(scene.layer(host.index)); say(shown && now != a, "\(kind): \(what) shows (\(id))"); if !shown { var up = "", q: Node? = k; while let x = q, x.insideInstance { up = " <\(x.p.type ?? "") \(scene.id(x)) in place \(x.parent?.children.contains { $0 === x } == true)" + up; q = x.parent }; let now = try scene.lookUp(scene.id(k))?.node ?? k
           print("   ", up, "\n    now", look(k), "\n    fresh", look(now), "\n    path", path.map(Scene.name), try scene.overrides(scene.own(host.index)).filter { $0.path.last == path.last }.map { try ($0.path.map(Scene.name), scene.parts("NodeChange", $0.data).map(\.name)) }) }
-        if !shown, let m = try? scene.textModel(k) { print("   ", m.looks(nil).map { "\($0.fontName) \($0.size)" }, m.base.size, m.sharesStyle, k.p.text ?? "-", "\(try scene.changes(scene.fields("SymbolData", scene.own(host.index)["symbolData"] ?? Data([0]))["symbolOverrides"]).filter { $0.path == path }.map { try scene.parts("NodeChange", $0.data).map(\.name) })") }; if now != fresh { say(false, "\(kind): \(what) differs from a fresh build") }
-        let redo = scene.revert(s, zip); say(whole(host) == a, "\(kind): undo of \(what)"); let again = scene.revert(redo, zip); say(whole(host) == now, "\(kind): redo of \(what)"); done.append(again) }
+        if !shown, let m = try? scene.textModel(k) { print("   ", m.looks(nil).map { "\($0.fontName) \($0.size)" }, m.base.size, m.sharesStyle, k.p.text ?? "-", "\(try scene.changes(scene.fields("SymbolData", scene.own(host.index)["symbolData"] ?? Data([0]))["symbolOverrides"]).filter { $0.path == path }.map { try scene.parts("NodeChange", $0.data).map(\.name) })") }; if now != fresh { say(false, "\(kind): \(what) differs from a fresh build" + Self.apart(now, fresh)) }
+        let redo = scene.revert(s, zip); let undone = whole(host); say(undone == a, "\(kind): undo of \(what)" + Self.apart(undone, a)); let again = scene.revert(redo, zip); say(whole(host) == now, "\(kind): redo of \(what)"); done.append(again) }
       if kind.hasPrefix("text") {
         try attempt("new words", { k.p.text == "Årgang 2 fi" && k.p.glyphs != nil }) { try scene.changeText(k) { s in var m = try s.textModel(k); m.replace(0..<m.chars.count, with: "Årgang 2 fi", style: m.ids.first ?? 0); try s.write(k, m) } }
         try attempt("bigger letters", { (try? scene.textModel(k))?.looks(nil).allSatisfy { $0.size == 31 } == true }) { try scene.changeText(k) { s in var m = try s.textModel(k); try s.restyle(&m, nil, .size(31)); try s.write(k, m) } }

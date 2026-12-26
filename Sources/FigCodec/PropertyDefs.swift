@@ -70,6 +70,23 @@ extension Scene {
     let h = try home(n), t = try said(name), d = try def(id, h.index); guard d.name != t else { return Step() }; if defs(h.index).contains(where: { !$0.gone && $0.id != id && $0.name == t }) { throw Refusal(message: "There is a property called “\(t)” already") }
     return try step { s in try relist(h.index, s) { try $0.map { $0.id == id ? try rewrite("ComponentPropDef", $0.data, ["name": encoded(text: t)]) : $0.data } } }
   }
+  /// One of the components that a property for swapping, or a slot, offers first. `part` is nil when this file doesn't have it.
+  public struct Preferred: Equatable, Sendable { public let key: String, isSet: Bool, part: Int? }
+  /// A component as one that can be offered first. Figma names them by the key a library gives them, so one that was only ever in this file has none.
+  public func asPreferred(_ i: Int) -> Preferred? { let i = setOf(i) ?? i; return partKey(of: i).map { Preferred(key: $0, isSet: kind(i) != "SYMBOL", part: i) } }
+  /// Reads through the file for the components, so not for the main thread.
+  public func preferredParts(_ n: Node, _ id: GUID) -> [Preferred] {
+    guard let h = mainHome(n), let f = try? preferredItems(h.index, id) else { return [] }; let all = partKeys(Set(f.map(\.key))); return f.map { Preferred(key: $0.key, isSet: $0.isSet, part: all[$0.key]) } }
+  private func preferredItems(_ h: Int, _ id: GUID) throws -> [(key: String, isSet: Bool, data: Data)] {
+    guard let f = try items("ComponentPropDef", own(h)["componentPropDefs"]).map({ try fields("ComponentPropDef", $0) }).first(where: { try $0["id"].map { try read($0) { try $0.guid() } } == id }),
+      let l = try fields("ComponentPropPreferredValues", f["preferredValues"] ?? Data([0]))["instanceSwapValues"] else { return [] }; let set = try enumeration("InstanceSwapPreferredValueType", "STATE_GROUP")
+    return try items("InstanceSwapPreferredValue", l).compactMap { d in let f = try fields("InstanceSwapPreferredValue", d); guard let k = try f["key"].map({ try read($0) { try $0.string() } }), !k.isEmpty else { return nil }; return (k, f["type"] == set, d) } }
+  /// Chooses which components a property offers first, in this order. Ones that are named already keep what is written about them.
+  public func setPreferred(_ n: Node, _ id: GUID, _ l: [Preferred]) throws -> Step {
+    let h = try home(n); _ = try def(id, h.index); guard knows("ComponentPropDef", "preferredValues"), knows("InstanceSwapPreferredValue", "key") else { throw Refusal(message: "This file is too old for preferred instances") }
+    var seen = Set<String>(); let want = l.filter { seen.insert($0.key).inserted }, has = try preferredItems(h.index, id); guard want.map(\.key) != has.map(\.key) else { return Step() }
+    let new = try want.map { p in try has.first { $0.key == p.key }?.data ?? rewrite("InstanceSwapPreferredValue", Data([0]), ["type": enumeration("InstanceSwapPreferredValueType", p.isSet ? "STATE_GROUP" : "COMPONENT"), "key": encoded(text: p.key)]) }
+    return try step { s in try relist(h.index, s) { try $0.map { d in guard d.id == id else { return d.data }; let was = try fields("ComponentPropDef", d.data)["preferredValues"] ?? Data([0]); return try rewrite("ComponentPropDef", d.data, ["preferredValues": rewrite("ComponentPropPreferredValues", was, ["instanceSwapValues": encoded(list: new)])]) } } } }
   /// Takes a property away. Layers that followed it keep what they show now.
   public func deleteProperty(_ n: Node, _ id: GUID) throws -> Step {
     let h = try home(n), nodes = shownLayers(h); _ = try def(id, h.index)

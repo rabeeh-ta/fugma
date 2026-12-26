@@ -36,7 +36,7 @@ extension Editor {
   private func put(_ c: Int, into n: Node) { act(on: n.children) { g in (try g.scene.placeCopy(of: c, in: n, at: .zero).0, [n]) } }
 
   // MARK: On main components
-  /// The button that opens the settings of a slot property.
+  /// The button that opens the settings of a slot, or of a property that swaps an instance.
   func slotOpener(_ n: Node, _ p: MainProperty) -> Button {
     let key = "slot \(Scene.name(p.id))"; var b: Button!; b = Button("", icon: "slider.horizontal.3", .ghost, help: "Edit property") { [weak self] in guard let self, let a = asides[key] else { return }; SideWindow.toggle(a, self) }; b.chosen = SideWindow.current?.aside.key == key
     var a = Aside(key, "Edit property", from: b) { [weak self] in self?.slotSheet(n, p) ?? [] }; a.wide = 296; offer(a); return b }     // wide enough for the longest of its lines
@@ -44,11 +44,12 @@ extension Editor {
     guard let g = engine else { return [] }; let s = g.sync { g.scene.slotSettings(n, p.id) }, r = s.rules
     let name = Field(numeric: false, help: "Name of this property"); name.value = p.name; name.commit = { [weak self] t in if t != p.name { self?.act { g in (try g.scene.renameProperty(n, p.id, to: t), nil) } } }
     let note = NoteField(s.note, blank: "What’s it for?"); note.setAccessibilityLabel("What this slot is for"); note.commit = { [weak self] t in if t != s.note { self?.act { g in (try g.scene.describeProperty(n, p.id, t), nil) } } }
-    var out: [NSView] = [Setting("Name", name, wide: 144), Setting("Description", note, wide: 144)]; guard r != SlotRules() || s.preferred > 0 else { return out }
+    var out: [NSView] = [Setting("Name", name, wide: 144)]; if p.kind == .slot { out.append(Setting("Description", note, wide: 144)) }
+    out += [SideLine(), PreferredList(self, n, p)]; guard r != SlotRules() else { return out }
     // Set in Figma. They are kept and obeyed, and can only be read here.
     func fixed(_ v: Control) -> Control { v.isEnabled = false; v.toolTip = "Set in Figma. It can’t be changed here yet"; return v }
     func number(_ t: String, _ v: Int?) -> Setting { let f = Field(help: t); f.value = v.map(String.init) ?? ""; f.placeholder = "None"; return Setting(t, fixed(f), wide: 72) }
-    out += [SideLine(), number("Minimum layers", r.least), number("Maximum layers", r.most)]; if s.preferred > 0 { let f = Field(help: "Preferred instances"); f.value = "\(s.preferred)"; out.append(Setting("Preferred instances", fixed(f), wide: 72)) }
+    out += [SideLine(), number("Minimum layers", r.least), number("Maximum layers", r.most)]
     out.append(SideLine()); for (t, on) in [("Only allow preferred instances", r.onlyPreferred), ("By default, display empty slots", r.showsEmpty), ("By default, fill items on slot’s counter-axis", r.fills)] { out.append(fixed(Toggle(t, isOn: on))) }
     return out }
 }
