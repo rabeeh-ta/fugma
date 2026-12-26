@@ -92,3 +92,9 @@ extension Scene {
   /// For tests: a copy as Figma writes one that nobody sees, without what was worked out for its contents.
   public func bare(_ n: Node) throws -> Step { try recorded { try put(n, ["derivedSymbolData": nil as Data?]) } }
 }
+extension Scene {
+  /// What a copy says about its interactions, by the names of the fields.
+  public func saidLinks(_ n: Node) throws -> [String] {
+    let l: [Data]; if n.insideInstance { let s = try spot(n); l = try overrides(own(s.host.index)).filter { $0.path == s.path }.map(\.data) } else { guard let s = component(of: n) else { return [] }; let names = try selves(s); l = try overrides(own(n.index)).filter { names.contains($0.path) }.map(\.data) }
+    return try l.flatMap { try items("PrototypeInteraction", fields("NodeChange", $0)["prototypeInteractions"]) }.map { d in let f = try fields("PrototypeInteraction", d); return try f.keys.sorted().joined(separator: " ") + " | " + items("PrototypeAction", f["actions"]).map { try fields("PrototypeAction", $0).keys.sorted().joined(separator: " ") }.joined(separator: ", ") } }
+}

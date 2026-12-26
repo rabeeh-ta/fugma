@@ -34,7 +34,7 @@ extension Player {
     return false }
   private func begin(_ l: Link, _ a: Link.Action, _ n: Node, _ d: Dragging) {
     // By the pointer alone, whatever its easing.
-    var b = a; b.curve = "LINEAR"; b.bezier = []; let was = now!, m = mark(n), rest = l.actions.dropFirst(), history = trail; dragging = d; motion.held = 0
+    var b = a; b.curve = "LINEAR"; b.bezier = []; let was = now!, m = mark(n), rest = l.actions.dropFirst(), history = trail, mind = recalled(); dragging = d; motion.held = 0
     d.done = { [weak self] in if let self, !rest.isEmpty, let k = self.layer(m) ?? self.now.stage.screen as Node? { self.carryOn(l, k, rest) } }
     switch a.kind {
     case .state: let c = a.target.flatMap { t in engine.sync { now.stage.holder(n, t) } }, state = c.flatMap { c in engine.sync { now.stage.state(c) } }, k = c.map(mark); one(l, b, n)
@@ -42,7 +42,9 @@ extension Player {
     case .go: one(l, b, n); d.undo = { [weak self] in guard let self, self.now !== was else { return }; self.returned(to: was, history) }
     default: one(l, b, n); d.undo = { [weak self] in self?.shutQuietly() }
       // A frame over the screen goes as far as from the edge to its place.
-      if let far = now.stage.over.last.map({ far($0, a) }) ?? nil { d.pull.reach(far) } }; d.starting = false }
+      if let far = now.stage.over.last.map({ far($0, a) }) ?? nil { d.pull.reach(far) } }
+    // Let go too early it never happened: neither the state, nor what the link would have put back, is remembered on this screen or another.
+    let undo = d.undo; d.undo = { [weak self] in self?.recall(mind); undo(); self?.recall(mind) }; d.starting = false }
   /// The button is let go of: past the middle it goes on to the end, else back.
   func release() -> Bool {
     guard let d = dragging else { return false }; let on = d.pull.completes; dragging = nil

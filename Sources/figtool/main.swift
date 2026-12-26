@@ -110,6 +110,8 @@ if a.count > 2, a[2] == "settest" { exit(try setTest(URL(fileURLWithPath: a[1]))
 if a.count > 2, a[2] == "multitest" { exit(try multiTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "playagain" { try playAgain(URL(fileURLWithPath: a[1]), a.count > 3 && a[3] == "tell"); exit(0) }
 if a.count > 2, a[2] == "actiontest" { exit(try actionTest(URL(fileURLWithPath: a[1]), a.count > 3 ? URL(fileURLWithPath: a[3]) : nil) ? 0 : 1) }
+if a.count > 3, a[2] == "heavyplay" { try heavyPlay(URL(fileURLWithPath: a[1]), URL(fileURLWithPath: a[3])); exit(0) }
+if a.count > 2, a[2] == "linkownertest" { exit(try linkOwners(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "linkedittest" { exit(try linkEdits(URL(fileURLWithPath: a[1])) ? 0 : 1) }
 if a.count > 2, a[2] == "playvaluetest" { exit(try playValueTest(URL(fileURLWithPath: a[1]), a.count > 3 ? URL(fileURLWithPath: a[3]) : nil) ? 0 : 1) }
 if a.count > 2, a[2] == "followtest" { exit(try followTest(URL(fileURLWithPath: a[1])) ? 0 : 1) }

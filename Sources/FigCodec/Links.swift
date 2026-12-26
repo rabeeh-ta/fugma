@@ -82,7 +82,7 @@ extension Scene {
       if let set = setOf(s) { for k in try states(set, memory) where k.state != s { other.formUnion(k.ids) } }; other.subtract(here)
       let names = try selves(s) + (try load(n.index).symbol.flatMap { byGUID[$0] }.map(selves) ?? []), says = try changes(n.index, mine, memory).filter { names.contains($0.path) }
       // The record repeats what the component had when the copy was last written. Only what the entry of the copy itself names is its own: the component may have changed since, or lost a link.
-      let its = Set(try says.flatMap { try list($0.links).compactMap(\.id) }).subtracting(here); if !its.isEmpty { try merge(&out, encoded(list: items("PrototypeInteraction", mine["prototypeInteractions"]).filter { try linkID($0).map(its.contains) ?? false }), not: other) }
+      let its = Set(try says.flatMap { try list($0.links).filter { $0.f["event"] != nil }.compactMap(\.id) }).subtracting(here); if !its.isEmpty { try merge(&out, encoded(list: items("PrototypeInteraction", mine["prototypeInteractions"]).filter { try linkID($0).map(its.contains) ?? false }), not: other) }
       for e in says { try merge(&out, e.links, not: other) }
     } else { out = try list(mine["prototypeInteractions"]) }
     if n.insideInstance {

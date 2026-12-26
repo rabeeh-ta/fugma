@@ -194,13 +194,19 @@ extension Scene {
     func field(_ l: [Data]) -> Data? { l.isEmpty ? nil : encoded(list: l) }
     // A link that the component has is not left out but marked, as the format does.
     func mark() throws -> Data? { try linksBelow(n).contains(id) ? made("PrototypeInteraction", known("PrototypeInteraction", ["id": id, "isDeleted": Data([1]), "stateManagementVersion": try version()]).compactMapValues { $0 }) : nil }
-    if n.insideInstance { let s = try spot(n), new = try placed(sources(n), try d ?? mark()); return try relist(s.host.index) { a, _ in try set(&a, s.path, ["prototypeInteractions": field(new)]) } }
+    /// Only another goal on an instance is written as Figma does: the goal alone, so that everything else still follows the component.
+    func said(_ d: Data, _ entry: [Data]) throws -> Data {
+      guard try linksBelow(n).contains(id), let was = all.first(where: { $0.id == id })?.f, try entry.first(where: { try linkID($0) == id }).map({ try fields("PrototypeInteraction", $0)["event"] == nil }) ?? true else { return d }
+      let now = try fields("PrototypeInteraction", d), a = try items("PrototypeAction", was["actions"]), b = try items("PrototypeAction", now["actions"]); guard a.count == 1, b.count == 1, now["event"] == was["event"], now["stateManagementVersion"] == was["stateManagementVersion"] else { return d }
+      var x = try fields("PrototypeAction", a[0]), y = try fields("PrototypeAction", b[0]); x["transitionNodeID"] = nil; guard let to = y.removeValue(forKey: "transitionNodeID"), x == y else { return d }
+      return try made("PrototypeInteraction", known("PrototypeInteraction", ["id": id, "isDeleted": Data([0]), "stateManagementVersion": was["stateManagementVersion"], "actions": encoded(list: [made("PrototypeAction", ["transitionNodeID": to])])]).compactMapValues { $0 }) }
+    if n.insideInstance { let s = try spot(n), entry = try sources(n), new = try placed(entry, try d.map { try said($0, entry) } ?? mark()); return try relist(s.host.index) { a, _ in try set(&a, s.path, ["prototypeInteractions": field(new)]) } }
     guard n.p.type == "INSTANCE", let s = component(of: n) else { return try patch(n.index, ["prototypeInteractions": field(try placed(sources(n), d))]) }
     // A copy's record repeats every link it has; the entry for the copy itself says only what differs from the component.
     let f = try own(n.index), have = Dictionary(try items("PrototypeInteraction", f["prototypeInteractions"]).compactMap { d in try linkID(d).map { ($0, d) } }, uniquingKeysWith: { a, _ in a })
     var list = try all.compactMap { r in try r.id.map { try have[$0] ?? made("PrototypeInteraction", r.f) } }; list = try placed(list, d)
     var over = try overrides(f); let names = try selves(s), mine = over.filter { names.contains($0.path) }
-    let old = try mine.flatMap { try items("PrototypeInteraction", fields("NodeChange", $0.data)["prototypeInteractions"]) }, new = try placed(old, try d ?? mark())
+    let old = try mine.flatMap { try items("PrototypeInteraction", fields("NodeChange", $0.data)["prototypeInteractions"]) }, new = try placed(old, try d.map { try said($0, old) } ?? mark())
     let path = try mine.first { try fields("NodeChange", $0.data)["overrideLevel"] == nil }?.path ?? [key(s)]
     for p in Set(mine.map(\.path)) where p != path { try set(&over, p, ["prototypeInteractions": nil as Data?]) }
     try set(&over, path, ["prototypeInteractions": field(new)])

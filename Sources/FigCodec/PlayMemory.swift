@@ -23,9 +23,12 @@ public final class PlayMemory {
   /// The names that lead to a layer, each with its number among those that are called the same. The first screen or frame isn't one of them.
   struct Step: Hashable { let name: String, nth: Int }
   /// The same place on every screen. Screens themselves share only with those of the same kin.
-  private struct Way: Hashable { var root: String?, steps: [Step] }
-  private struct Own: Hashable { let top: Int, steps: [Step] }
+  fileprivate struct Way: Hashable { var root: String?, steps: [Step] }
+  fileprivate struct Own: Hashable { let top: Int, steps: [Step] }
   private var states: [Own: GUID] = [:], shared: [Way: GUID] = [:], places: [Own: CGPoint] = [:], sharedPlaces: [Way: CGPoint] = [:]
+  /// All of it at one moment, to go back to when something turns out not to have happened.
+  public struct Moment { fileprivate let states: [Own: GUID], shared: [Way: GUID], places: [Own: CGPoint], sharedPlaces: [Way: CGPoint] }
+  public var moment: Moment { get { Moment(states: states, shared: shared, places: places, sharedPlaces: sharedPlaces) } set { states = newValue.states; shared = newValue.shared; places = newValue.places; sharedPlaces = newValue.sharedPlaces } }
   public func clear() { states = [:]; shared = [:]; places = [:]; sharedPlaces = [:] }
 
   /// Screens match when they have the same name, or the same words before the first slash.

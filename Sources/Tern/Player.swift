@@ -360,6 +360,9 @@ final class Player: NSView {
   private var places: Visit<Mark>.Back { .place(now.canvas.origin, engine.sync { now.stage.moved.map { ($0.node, $0.at) } }.map { (mark($0.0), $0.1) }) }
 
   // For `Dragging.swift`.
+  /// What is remembered, with how far this screen is scrolled now.
+  func recalled() -> PlayMemory.Moment { note(now); return memory.moment }
+  func recall(_ m: PlayMemory.Moment) { memory.moment = m }
   var trail: ([Int], [Int]) { (past, ahead) }
   func one(_ l: Link, _ a: Link.Action, _ n: Node) { _ = run(l, n, [a][...]) }
   func carryOn(_ l: Link, _ n: Node, _ rest: ArraySlice<Link.Action>) { _ = run(l, n, rest) }
@@ -385,7 +388,10 @@ final class Player: NSView {
     // From this step on once the layers are there. Not when the person went somewhere else meanwhile, or let go of what only lasts as long as the pointer is there or pressed.
     func wait(_ i: Int) -> Bool { let turn = moving, left = list[i...]; hold { [weak self] in
       guard let self, self.window != nil, self.moving == turn, self.lasts(l, me, home) else { return }; _ = self.run(l, self.now === home ? self.layer(me) ?? n : n, left, from: from) }; return true }
+    // One press never holds the window up for the time of all its steps: what is left after a few milliseconds comes in the next turn, before anything else that is asked for.
+    let start = CACurrentMediaTime(); func late(_ i: Int) -> Bool { guard i > list.startIndex, CACurrentMediaTime() - start > Self.turnTime else { return false }; let s = now!; _ = wait(i); DispatchQueue.main.async { [weak self] in self?.goOn(s) }; return true }
     for (i, a) in Swift.zip(list.indices, list) {
+      switch a.kind { case .state, .over, .swap, .scroll: guard isUpToDate() else { return wait(i) }; if late(i) { return true }; case .go: if late(i) { return true }; default: break }
       switch a.kind {
       case .set(let g, let v): did = true; guard engine.sync({ home.stage.works(v, at: here, values) }) else { puzzled(); continue }; if let x = engine.sync({ home.stage.set(g, to: v, at: here, values) }) { take(x) }; continue
       case .mode(let g, let m): did = true; if let x = engine.sync({ home.stage.choose(m, for: g, values) }) { take(x) }; continue
@@ -411,6 +417,8 @@ final class Player: NSView {
           guard let self, self.window != nil, self.moving == turn, self.lasts(l, me, home) else { return }; _ = self.run(l, self.now === home ? self.layer(me) ?? n : n, rest) }); return true } }
     return did }
   private var queued: [Timer] = []
+  /// In seconds. Tests set it to 0, and every step that builds something comes in a turn of its own.
+  nonisolated(unsafe) static var turnTime = 0.004
   /// The keys that are down, see `answer`.
   var keysDown = KeysDown()
   private func moves(_ a: Link.Action) -> Bool { switch a.kind { case .back, .close, .url, .set, .mode, .when: return false; default: return a.move != "INSTANT_TRANSITION" && a.time > 0.01 && !UI.calm } }

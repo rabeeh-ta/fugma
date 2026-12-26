@@ -75,7 +75,7 @@ extension Driver {
     case "tabkey": // tabkey | tabkey shift : Tab for whatever has the keyboard, the way the window gets it, and what has it then
       if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: w.count > 1 ? .shift : [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: editor.window.windowNumber, context: nil, characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48) { let q = editor.browser.player ?? (editor.browser.preview?.hasKeys == true ? p : nil); if let q { if !q.takes(e) { editor.window.firstResponder?.keyDown(with: e) } } else { editor.window.walk(w.count > 1 ? -1 : 1) } }
       log += "   Tab: now on \((editor.window.firstResponder as? Button).map { $0.toolTip ?? $0.title } ?? editor.window.firstResponder.map { "\(type(of: $0))" } ?? "nothing")\n"
-    case "playslow": Player.moment = 0 // playslow : nothing that is laid out again is there at once, as with large screens
+    case "playslow": Player.moment = 0; Player.turnTime = 0 // playslow : nothing that is laid out again is there at once, as with large screens
     case "playheavy": // playheavy 3 : on the largest screens of the page: turning on what screen readers get, the first Tab, and another size of the window. How long each takes, and the longest time the window stood still meanwhile. Numbers only
       guard let p, let g = editor.engine, let most = Int(w[1]) else { log += "   not playing\n"; break }; func size(_ i: Int) -> Int { g.scene.everything(in: i).reduce(0) { $0 + (g.scene.kind($1) == "INSTANCE" ? 20 : 1) } }
       let l = g.sync { g.scene.screens(g.scene.pages[editor.pageIndex]).map { ($0, size($0)) }.sorted { $0.1 > $1.1 }.prefix(most).map(\.0) }; if l.isEmpty { log += "   no screens\n" }

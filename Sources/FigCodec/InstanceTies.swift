@@ -125,7 +125,8 @@ extension Scene {
     guard !says.isEmpty else { return its.isEmpty ? nil : encoded(list: its) }
     let gone = Set(try says.filter { try fields("PrototypeInteraction", $0)["isDeleted"].map { $0 != Data([0]) } ?? false }.compactMap { try linkID($0) }), mine = Set(try says.compactMap { try linkID($0) }), has = Dictionary(try items("PrototypeInteraction", f["prototypeInteractions"]).compactMap { d in try linkID(d).map { ($0, d) } }, uniquingKeysWith: { a, _ in a })
     var out: [Data] = [], seen = Set<Data>(); for d in its { guard let id = try linkID(d) else { out.append(d); continue }; seen.insert(id); if !gone.contains(id) { out.append(mine.contains(id) ? has[id] ?? d : d) } }
-    for d in says { if let id = try linkID(d), !gone.contains(id), seen.insert(id).inserted { out.append(has[id] ?? d) } }
+    // One that only says where the component's leads instead has nothing to change here: the component was another one.
+    for d in says { if let id = try linkID(d), !gone.contains(id), try fields("PrototypeInteraction", d)["event"] != nil, seen.insert(id).inserted { out.append(has[id] ?? d) } }
     return out.isEmpty ? nil : encoded(list: out) }
 
   /// A layer that belongs to no copy any more says only what it follows, not what it doesn't.

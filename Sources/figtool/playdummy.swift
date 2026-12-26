@@ -117,4 +117,12 @@ func pointerChecks(_ k: PartsKit, _ a: Node, _ at: (Node, String...) -> Node) th
   // The same interaction copied from two layers is one.
   let two = [at(a, "Hover go"), at(a, "Press go")].map { LinkSeat($0, s.linkItems($0)[0].id) }, extra = try s.changeLink(at(a, "Low"), nil, .add(.init(kind: .back))), more = try s.changeLink(at(a, "Outer"), nil, .add(.init(kind: .back))), clip = try s.copied([LinkSeat(at(a, "Low"), extra.id), LinkSeat(at(a, "Outer"), more.id)])
   let pasted = try s.paste(clip, on: [at(a, "Count")]); k.check("pasted once, without a word", pasted.refused.isEmpty && s.linkItems(at(a, "Count")).count == 1, "\(pasted.refused.map(\.message))"); let both = try s.paste(s.copied(two), on: [at(a, "Outside count")]); k.check("two different ones both come", s.linkItems(at(a, "Outside count")).count == 2); for x in [both.step, pasted.step, more.step, extra.step] { _ = s.revert(x, k.g.archive) }
+
+  // A drag that is let go of too early never happened: what it would have changed, or put back, isn't remembered on this screen or the next one.
+  do { func screen(_ n: String) throws -> Stage { try Stage(s, screen: there.first { $0.p.name == n }!.index, ground: ground) }; func copy(_ st: Stage, _ n: String) -> Node { var hit: Node?; st.each { if $0.p.name == n, $0.p.type == "INSTANCE" { hit = $0 }; return true }; return hit! }
+    func other(_ st: Stage, _ n: String) -> Bool { let c = copy(st, n); return st.state(c) != st.design(c) }; let mind = PlayMemory(), a = try screen("Near"), before = mind.moment
+    for n in ["Slider", "Save"] { let c = copy(a, n), to = s.statesNear(c).first { $0 != a.state(c) }!; let r = try a.show(c, to)!; mind.note(a, r.node, to) }; let after = mind.moment
+    let b = try screen("Next"); _ = mind.arrive(b, .init()); k.check("what somebody did is shared", other(b, "Slider") && other(b, "Save")); mind.moment = before; let c = try screen("Next"); _ = mind.arrive(c, .init()); k.check("what was taken back isn't", !other(c, "Slider") && !other(c, "Save"))
+    let d = try screen("Near"); _ = mind.arrive(d, .init()); k.check("nor on the screen itself", !other(d, "Slider")); mind.moment = after; mind.forget(b, in: b.screen, places: true, states: true); let e = try screen("Next"); _ = mind.arrive(e, .init()); k.check("a link puts everything back", !other(e, "Save"))
+    mind.moment = after; let f = try screen("Next"); _ = mind.arrive(f, .init()); k.check("unless it was let go of", other(f, "Save") && other(f, "Slider")) }
 }

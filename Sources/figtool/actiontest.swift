@@ -47,6 +47,16 @@ func actionTest(_ dir: URL, _ keep: URL?) throws -> Bool {
   // A small button in a larger one: each trigger finds the nearest layer that has it.
   let outer = try k.make("FRAME", "Outer", (10, 320, 180, 80), in: a); _ = try s.change([(outer, [.fill([0.9, 0.9, 0.8])])]); try add(outer, .press, [more]); try add(box("Core", (20, 20, 60, 40), in: outer), .down, [more])
   try link(row("Back", 0, in: b), .click, does(.back)); try link(row("On", 1, in: b), .click, does(.go, c)); try link(row("Back", 0, in: c), .click, does(.back))
+  // Several actions, one after the other: https://help.figma.com/hc/en-us/articles/15253220891799 (Reorder actions, Animation order, Conditionals)
+  let order = try shell("Order", (2300, 0, 400, 600)); _ = try s.bind([k.words("0", "Count", in: order, at: CGPoint(x: 340, y: 570))], [11], to: v[0]); _ = try s.bind([k.words("0", "Outside count", in: order, at: CGPoint(x: 370, y: 570))], [11], to: v[1])
+  func number(_ i: Int, _ x: Double) throws -> Data { try s.planted(set: v[i], .number(x)) }; func when(_ f: String, _ x: Double, _ yes: [Data], _ no: [Data] = []) throws -> Data { try s.planted(when: [(of(f, .link(v[0]), .number(x)), yes)] + (no.isEmpty ? [] : [(nil, no)])) }
+  func to(_ n: Node, _ t: Double = 0) throws -> Data { try s.planted(.go, n.index, move: t > 0 ? "DISSOLVE" : "INSTANT_TRANSITION", time: t) }; func over(_ n: Node, _ t: Double = 0) throws -> Data { try s.planted(.over, n.index, move: t > 0 ? "DISSOLVE" : "INSTANT_TRANSITION", time: t) }
+  let lists: [(String, [Data])] = try [("Set then if", [number(0, 2), when("EQUALS", 2, [to(c)])]), ("If then set", [when("EQUALS", 2, [to(c)]), number(0, 2)]), ("Else", [when("GREATER_THAN", 10, [to(b)], [over(big), more]), out]), ("Middle", [to(b), more, over(big)]), ("Last", [more, more, to(b)]),
+    ("Nested", [when("EQUALS", 0, [number(0, 5), when("EQUALS", 5, [number(1, 9)], [number(1, 1)])]), out]), ("Two screens", [to(b), to(c)]), ("Slow", [over(big, 0.5), more, to(b, 0.5), out]), ("No else", [when("GREATER_THAN", 10, [to(b)]), more])]
+  for (i, x) in lists.enumerated() { try add(row(x.0, i, in: order), .click, x.1) }
+  // What a drag that is let go of too early must not leave behind: here a state, there everything put back.
+  let near = try shell("Near", (2750, 0, 400, 600)), next = try shell("Next", (3200, 0, 400, 600)); for f in [near, next] { _ = try s.change([(try s.placeCopy(of: slides.children[0].index, in: f, at: CGPoint(x: f === near ? 2830 : 3280, y: 440)).1, [.rename("Slider")])]); _ = try s.change([(try s.placeCopy(of: faces[0].index, in: f, at: CGPoint(x: f === near ? 2830 : 3280, y: 240)).1, [.rename("Save")])]) }
+  var wipe = does(.go, next, move: "PUSH_FROM_RIGHT", time: 0.4); wipe.resetsStates = true; wipe.resetsPlaces = true; try link(box("Wipe", (200, 20, 100, 60), in: near), .drag, wipe); try link(box("Go on", (20, 20, 100, 60), in: near), .click, does(.go, next)); try link(box("Return", (20, 20, 100, 60), in: next), .click, does(.go, near))
   // Another frame over the screen, only while the pointer is there.
   let peek = try box("Peek", (10, 60, 40, 30), in: first); try link(peek, .hover, does(.swap, tip))
   if let keep { try? FileManager.default.removeItem(at: keep); try s.export(from: k.g.archive, to: keep, changes: s.doc.changes) }
