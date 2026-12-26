@@ -1,0 +1,45 @@
+import Foundation
+import CoreGraphics
+import FigCodec
+import simd
+
+/// figtool folder brushdrawtest : the Brush tool. What shows while a line is drawn is what lands in the file, with every brush of our own; one step to undo; what the tool remembers; written and opened again.
+func brushDrawTest(_ dir: URL) throws -> Bool {
+  setvbuf(stdout, nil, _IOLBF, 0); var ok = 0, bad = 0; func check(_ w: String, _ b: Bool, _ more: @autoclosure () -> String = "") { if b { ok += 1 } else { bad += 1; print("FAIL", w, more()) } }
+  let fm = FileManager.default; try fm.createDirectory(at: dir, withIntermediateDirectories: true); let u = dir.appendingPathComponent("brush.fig"), v = dir.appendingPathComponent("brush-out.fig"); defer { for x in [u, v] { try? fm.removeItem(at: x) } }
+  try Blank.write(to: u); let g = try Engine(u), s = g.scene, page = try s.page(0); defer { g.stop() }; s.shown = page; let black: [CGFloat] = [0, 0, 0, 1]
+  /// A line drawn by hand: a wave, a little uneven.
+  func hand(_ y: CGFloat, _ x: CGFloat = 0) -> [CGPoint] { (0...160).map { i in let t = CGFloat(i) / 160; return CGPoint(x: x + t * 420, y: y + sin(t * 7) * 38 + sin(t * 61) * 0.7) } }
+  func draw(_ l: PenLook, _ p: [CGPoint], in home: Node, seed: UInt64) throws -> (Node, Network, Step) { let net = Network(runs: [(p, false)], slack: 1.5); var q = Shape(), n: Node!; q.net = net; q.net.transform(home.toPage.inverted()); let st = try s.recorded { n = try s.draw(Settled(q), in: home, look: l, ink: black, seed: seed) }; return (n, net, st) }
+  func pick(_ name: String) -> BrushChoice { s.brushChoices().first { $0.name == name }! }
+
+  // The start
+  let first = PenLook.brush; check("the tool starts with a brush", first.brush != nil && s.brush(for: first)?.own != nil); check("a brush is a choice", !s.brushChoices().isEmpty && s.brushChoices().allSatisfy { $0.scatters == ($0.marks != nil) })
+  var plain = PenLook(4); plain.color = [1, 0, 0, 1]; plain.dash = [3, 3]; var mine = first; mine.take(pick("Sand")); let both = plain.painted(as: mine); check("color and weight of one, the brush of the other", both.weight == 4 && both.color == [1, 0, 0, 1] && both.brush == "Sand" && both.dash.isEmpty && both.marks?.count == 5)
+  var gone = mine; gone.take(nil); check("without a brush again", gone.brush == nil && gone.marks == nil); gone.brush = "Brush from elsewhere"; check("a brush this file doesn't have", s.brush(for: gone) == nil)
+
+  // Every brush, as it shows and as it lands
+  var worst: (CGFloat, String) = (0, ""), slowest: (Double, String) = (0, "")
+  for (i, name) in Scene.ownBrushes.enumerated() { try autoreleasepool { var l = PenLook(12); l.take(pick(name)); let seed = UInt64(1000 + i * 77), (n, net, st) = try draw(l, hand(0), in: page, seed: seed), t0 = Date(); _ = net.stroke(CGSize(width: 1, height: 1), s.sketch(l, seed: seed)); let ms = Date().timeIntervalSince(t0) * 1000; if ms > slowest.0 { slowest = (ms, name) }
+    let d = s.apartForTests(n, net, l, seed: seed); if d > worst.0 { worst = (d, name) }; check("\(name): lands as it showed", d < 0.03, "\(d)"); let r = s.rough(n); check("\(name): with its brush", r?.hasBrush == true && r?.seed == seed && s.allBrushes().contains { $0.name == name }); check("\(name): on the middle of the line", n.p.strokeAlign == 0)
+    let back = s.revert(st, g.archive); check("\(name): one step takes the line and the brush away", page.children.isEmpty && s.allBrushes().isEmpty); let again = s.revert(back, g.archive); check("\(name): and brings both back", page.children.count == 1 && s.rough(page.children[0])?.seed == seed); _ = s.revert(again, g.archive) } }
+  print("  furthest apart: \(String(format: "%.4f", worst.0)) (\(worst.1)); slowest to show: \(String(format: "%.1f", slowest.0)) ms (\(slowest.1))")
+
+  // Chance starts from the number that was shown
+  do { var l = PenLook(12); l.take(pick("Confetti")); let (n, net, st) = try draw(l, hand(0), in: page, seed: 5); check("another number is another line", s.apartForTests(n, net, l, seed: 6) > 0.2, "\(s.apartForTests(n, net, l, seed: 6))"); _ = s.revert(st, g.archive) }
+
+  // A brush of which the file has only the points
+  do { var l = PenLook(12); l.take(pick("Leaf")); let (n, net, _) = try draw(l, hand(0), in: page, seed: 5), id = s.allBrushes()[0].id; try s.bareBrushForTests(id); let d = s.apartForTests(n, net, l, seed: 5); check("drawn from its points", d < 0.02, "\(d)"); _ = try s.delete([n]) }
+
+  // The other looks of a pencil
+  for (name, f) in [("plain", { l in l.cap = 1; l.join = 2 }), ("dashed", { l in l.dash = [14, 9] }), ("by hand", { l in l.drawn = [1.5, 0.3, 1] }), ("with widths", { l in l.stops = [[0, 0.1, 0.1], [0.4, 0.6, 0.6], [1, 0.1, 0.1]] })] as [(String, (inout PenLook) -> Void)] {
+    var l = PenLook(9); f(&l); let (n, net, st) = try draw(l, hand(0), in: page, seed: 44), d = s.apartForTests(n, net, l, seed: 44); check("a pencil line \(name) lands as it showed", d < 0.03, "\(d)"); _ = s.revert(st, g.archive) }
+
+  // In a turned frame, with settings of its own, backward, and in the file
+  do { var f: Node!; _ = try s.recorded { f = try s.create("FRAME", name: "Home", in: page, frame: CGRect(x: 0, y: 0, width: 700, height: 500)); try s.edit(f, .transform(CGAffineTransform(rotationAngle: 0.4))) }; var a = PenLook(20), b = PenLook(16); a.take(pick("Comet")); a.backward = true; a.color = [0, 0.4, 1, 1]; a.opacity = 0.5; b.take(pick("Stars")); b.marks = [2, 0.3, 40, -20, 0.6]
+    let (n, x, _) = try draw(a, hand(200, 40), in: f, seed: 9), (m, y, _) = try draw(b, hand(330, 40), in: f, seed: 10); check("in a turned frame", n.parent === f && s.apartForTests(n, x, a, seed: 9) < 0.03 && s.apartForTests(m, y, b, seed: 10) < 0.05, "\(s.apartForTests(n, x, a, seed: 9)) \(s.apartForTests(m, y, b, seed: 10))")
+    func same(_ p: PenLook, _ q: PenLook) -> Bool { p.brush == q.brush && p.weight == q.weight && p.backward == q.backward && abs(p.opacity - q.opacity) < 1e-4 && p.color?.count == q.color?.count && Swift.zip(p.color ?? [], q.color ?? []).allSatisfy { abs($0 - $1) < 1e-4 } && (p.marks == nil) == (q.marks == nil) && Swift.zip(p.marks ?? [], q.marks ?? []).allSatisfy { abs($0 - $1) < 1e-4 } }
+    check("the next line gets the same", same(s.penLook(n), a) && same(s.penLook(m, start: black), b), "\(s.penLook(n)) \(s.penLook(m, start: black))")
+    try s.export(from: g.archive, to: v); let e = try Engine(v), p2 = try e.scene.page(0); defer { e.stop() }; e.scene.shown = p2; let l = p2.children[0].children; check("opened again", l.count == 2 && same(e.scene.penLook(l[0]), a) && same(e.scene.penLook(l[1], start: black), b)); let d = try l.map { try e.scene.drawingForTests($0)?.2 ?? 1 }; check("and drawn the same", d.allSatisfy { $0 < 0.01 }, "\(d)"); check("their brushes are in the file", Set(e.scene.allBrushes().map(\.name)).isSuperset(of: ["Comet", "Stars"])) }
+  print(ok, "passed,", bad, "failed"); return bad == 0
+}

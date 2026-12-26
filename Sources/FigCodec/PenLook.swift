@@ -1,7 +1,7 @@
 import Foundation
 import CoreGraphics
 
-/// The stroke the pen and the pencil draw with: its color and weight, its ends and joins, its dashes, and whether it is made with a brush or drawn by hand.
+/// The stroke the pen, the pencil and the brush draw with: its color and weight, its ends and joins, its dashes, and whether it is made with a brush or drawn by hand.
 /// It doesn't belong to any file, so it can be kept in the settings. A brush is remembered by its name too, since another file may have one like it.
 public struct PenLook: Equatable, Codable {
   /// Without a color each line picks its own: black, or white on something dark.
@@ -14,9 +14,14 @@ public struct PenLook: Equatable, Codable {
   /// Widths along the line: where, and how much to both sides.
   public var stops: [[CGFloat]] = []
   public init(_ weight: CGFloat) { self.weight = weight }
-  /// What the two tools start with before anything was chosen.
+  /// What the tools start with before anything was chosen.
   public static var pen: PenLook { PenLook(1) }
   public static var pencil: PenLook { var l = PenLook(3); l.cap = 1; l.join = 2; return l }
+  public static var brush: PenLook { var l = PenLook(10); l.brush = "Ink"; return l }
+  /// The same color and weight with the brush of another look.
+  public func painted(as o: PenLook) -> PenLook { var l = o; l.weight = weight; l.color = color; l.opacity = opacity; return l }
+  /// Another brush, laid down the way it brings along, or none. Whatever can't go with a brush goes.
+  public mutating func take(_ b: BrushChoice?) { drawn = nil; stops = []; dash = b == nil ? dash : []; backward = false; brushID = b?.id; brush = b?.name; marks = b.flatMap { $0.scatters ? $0.marks : nil } }
   /// `start` is the color the line began with. As long as nobody changed it, the next line picks its own again.
   public init(of n: Node, start: [CGFloat]?) {
     weight = n.p.sided == true ? n.strokeSides.max() ?? 1 : n.p.strokeWeight ?? 1; guard let p = n.p.strokes?.last(where: \.visible) ?? n.p.strokes?.last else { return }
@@ -40,7 +45,8 @@ extension Scene {
     guard let name = l.brush else { return nil }; let all = allBrushes(); if let b = all.first(where: { $0.id == l.brushID && $0.name == name }) ?? all.first(where: { $0.name == name }) { return (b.id, nil) }
     return Self.ownBrushes.firstIndex(of: name).map { (nil, $0) } }
   /// Draws a new vector with the pen or the pencil. The points are in the coordinates of `parent`; `ink` is the color where none was chosen.
-  public func draw(_ q: Settled, in parent: Node, look l: PenLook, ink: [CGFloat]) throws -> Node {
+  /// `seed` is what chance started from while the line was only shown.
+  public func draw(_ q: Settled, in parent: Node, look l: PenLook, ink: [CGFloat], seed: UInt64? = nil) throws -> Node {
     // Settled points lie at 0, 0; where they were drawn is kept beside them.
     var s = q.shape, pen = l; s.net.transform(CGAffineTransform(translationX: q.origin.x, y: q.origin.y)); if pen.color == nil { pen.color = ink }; s.look.weight = l.weight; s.look.join = l.join; s.look.miter = l.miter; s.look.cap = 0; let plain = [0, 1, 2].contains(l.cap); if plain { s.look.cap = l.cap }
     // Set before the points, so that the outline is made only once.
@@ -50,5 +56,21 @@ extension Scene {
       _ = try paint([n], brush: b.id, own: b.own); if l.backward { try edit(n, .shape(.rough(.backward(true)))) }
       if let m = l.marks, m.count == 5, rough(n)?.scatter != nil { var t = Rough.Scatter(); t.gap = m[0]; t.wiggle = m[1]; t.turn = m[2]; t.rotation = m[3]; t.sizes = m[4]; try edit(n, .shape(.rough(.scatter(t)))) } }
     else { if !l.dash.isEmpty { try edit(n, .look(.dash(l.dash))) }; if !l.stops.isEmpty, l.stops.allSatisfy({ $0.count == 3 }), !s.net.forks { try edit(n, .shape(.rough(.widths(l.stops.map { .init(at: $0[0], up: $0[1], down: $0[2]) })))) } }
+    if let seed, rough(n)?.seed != nil { try edit(n, .shape(.rough(.seed(seed)))) }
     return n }
+  /// How a line with this look is painted before it is in the file.
+  public func sketch(_ l: PenLook, seed: UInt64) -> StrokeLook {
+    var s = StrokeLook(); s.weight = l.weight; s.cap = l.cap; s.join = l.join; s.miter = l.miter; let r = Rough(); r.seed = seed
+    if let d = l.drawn, d.count == 3 { (r.frequency, r.wiggle, r.smoothen) = (d[0], d[1], d[2]) }
+    else if let b = brush(for: l) { r.brush = b.id ?? 1; r.backward = l.backward
+      // One of its own, since this one is worked with beside the main thread.
+      if let k = b.own { r.art = Rough.Brush(OwnBrush.all[k].path(k), scatters: OwnBrush.all[k].scatters); r.scatter = OwnBrush.all[k].scatter } else if let g = b.id, let a = brush(g) { r.art = Rough.Brush(a.shape, scatters: a.scatters, evenOdd: a.rule == .evenOdd); if a.scatters { r.scatter = scatter(of: g) } }
+      if let m = l.marks, m.count == 5 { var t = Rough.Scatter(); (t.gap, t.wiggle, t.turn, t.rotation, t.sizes) = (m[0], m[1], m[2], m[3], m[4]); r.scatter = t } }
+    else { s.dash = l.dash; if !l.stops.isEmpty, l.stops.allSatisfy({ $0.count == 3 }) { r.stops = l.stops.map { .init(at: $0[0], up: $0[1], down: $0[2]) } } }
+    s.rough = r.counts ? r : nil; return s }
+  /// For tests: which share of a line only one of them covers, the one in the file or the one that was shown while it was drawn. The points are where they were on the page.
+  public func apartForTests(_ n: Node, _ net: Network, _ l: PenLook, seed: UInt64) -> CGFloat {
+    var t = n.toPage; guard let a = n.p.strokeGeo.map({ outlines($0, n.p.geoScale ?? 1) })?.copy(using: &t), let b = net.stroke(CGSize(width: 1, height: 1), sketch(l, seed: seed)) else { return 1 }
+    func size(_ p: CGPath) -> CGFloat { var s: CGFloat = 0; for w in Way.all(p.normalized(using: .winding)) { for i in 1..<w.p.count { s += w.p[i - 1].x * w.p[i].y - w.p[i].x * w.p[i - 1].y } }; return abs(s / 2) }
+    return size(a.symmetricDifference(b, using: .winding)) / max(size(a), 1e-6) }
 }

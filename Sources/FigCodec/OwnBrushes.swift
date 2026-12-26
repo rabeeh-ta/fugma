@@ -70,11 +70,13 @@ public struct OwnBrush {
 }
 
 /// A brush to choose: one the file has, or one that comes with the app and is put in the file once it is used.
-public struct BrushChoice { public let name: String, id: GUID?, own: Int?, scatters: Bool }
+public struct BrushChoice { public let name: String, id: GUID?, own: Int?, scatters: Bool; var lies: Rough.Scatter? = nil
+  /// Gap, wiggle, turn, rotation and sizes of its marks. nil when it is stretched.
+  public var marks: [CGFloat]? { lies.map { [$0.gap, $0.wiggle, $0.turn, $0.rotation, $0.sizes] } } }
 extension Scene {
   /// Stretched ones first, then those that repeat. The file's own come before the ones of the app.
   public func brushChoices() -> [BrushChoice] {
-    let here = allBrushes(), names = Set(here.map(\.name)), all = here.map { BrushChoice(name: $0.name, id: $0.id, own: nil, scatters: $0.scatters) } + OwnBrush.all.enumerated().filter { !names.contains($0.element.name) }.map { BrushChoice(name: $0.element.name, id: nil, own: $0.offset, scatters: $0.element.scatters) }
+    let here = allBrushes(), names = Set(here.map(\.name)), all = here.map { BrushChoice(name: $0.name, id: $0.id, own: nil, scatters: $0.scatters, lies: $0.scatters ? scatter(of: $0.id) : nil) } + OwnBrush.all.enumerated().filter { !names.contains($0.element.name) }.map { BrushChoice(name: $0.element.name, id: nil, own: $0.offset, scatters: $0.element.scatters, lies: $0.element.scatter) }
     return all.filter { !$0.scatters } + all.filter(\.scatters) }
   /// What a line of this size looks like with the brush, for a list: a slight bend from left to right.
   public func picture(of c: BrushChoice, _ z: CGSize) -> CGPath {
@@ -82,5 +84,5 @@ extension Scene {
     guard r.art != nil else { return CGMutablePath() }; r.brush = c.id ?? 1; r.seed = 5
     let w = z.height * 0.5, a = z.height * 0.28, line = CGMutablePath(); line.move(to: CGPoint(x: w / 2, y: z.height / 2 + a)); line.addCurve(to: CGPoint(x: z.width - w / 2, y: z.height / 2 - a), control1: CGPoint(x: z.width * 0.4, y: z.height / 2 + a), control2: CGPoint(x: z.width * 0.6, y: z.height / 2 - a))
     return r.outline(line, w, cap: .butt, join: .miter, miter: 4) }
-  private func scatter(of g: GUID) -> Rough.Scatter { byGUID[g].flatMap { try? fields("NodeChange", doc.bytes($0))["scatterStrokeSettings"] }.flatMap { d in try? rough(["scatterStrokeSettings": d])?.scatter } ?? .init() }
+  func scatter(of g: GUID) -> Rough.Scatter { byGUID[g].flatMap { try? fields("NodeChange", doc.bytes($0))["scatterStrokeSettings"] }.flatMap { d in try? rough(["scatterStrokeSettings": d])?.scatter } ?? .init() }
 }

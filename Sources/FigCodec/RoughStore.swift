@@ -2,7 +2,7 @@ import Foundation
 import CoreGraphics
 
 /// What can be changed about a line's look, see Rough. nil takes the look away.
-public enum RoughChange { case drawn((frequency: CGFloat, wiggle: CGFloat, smoothen: CGFloat)?), widths([Rough.Stop]?), trim(CGFloat, CGFloat), brush(GUID?), scatter(Rough.Scatter), backward(Bool), again }
+public enum RoughChange { case drawn((frequency: CGFloat, wiggle: CGFloat, smoothen: CGFloat)?), widths([Rough.Stop]?), trim(CGFloat, CGFloat), brush(GUID?), scatter(Rough.Scatter), backward(Bool), again, seed(UInt64) }
 
 extension Reader {
   /// A number of up to 64 bits.
@@ -36,8 +36,12 @@ extension Scene {
   private var backwards: Int { doc.schema.index["BrushOrientation"].flatMap { doc.schema.defs[$0].fields.first { ["BACKWARD", "REVERSE"].contains($0.name) }?.id } ?? 1 }
   /// The brush kept in the file under this id.
   func brush(_ g: GUID) -> Rough.Brush? {
-    if let b = brushes[g] { return b }; guard let i = byGUID[g], kind(i) == "BRUSH", let f = try? fields("NodeChange", doc.bytes(i)), let d = f["fillGeometry"], let l = try? read(d, { try self.geo(&$0) }), !l.isEmpty else { return nil }
-    let b = Rough.Brush(outlines(l), scatters: number(int: f["brushType"]) == 1); brushes[g] = b; return b }
+    if let b = brushes[g] { return b }; guard let i = byGUID[g], kind(i) == "BRUSH", let f = try? fields("NodeChange", doc.bytes(i)) else { return nil }
+    // Its outline, or what its points make when there is none.
+    let l = f["fillGeometry"].flatMap { d in try? read(d) { try self.geo(&$0) } } ?? [], p = CGMutablePath(); if !l.isEmpty { p.addPath(outlines(l)) } else if let q = try? shape(i) { for a in q.net.fills(CGSize(width: 1, height: 1), q.look) { p.addPath(a.path.normalized(using: a.evenOdd ? .evenOdd : .winding)) } }; guard !p.isEmpty else { return nil }
+    let b = Rough.Brush(p, scatters: number(int: f["brushType"]) == 1); brushes[g] = b; return b }
+  /// For tests: takes the outline of a brush away, so that only its points are left.
+  public func bareBrushForTests(_ g: GUID) throws { guard let i = byGUID[g] else { return }; try patch(i, ["fillGeometry": nil]); brushes[g] = nil }
   /// Brushes this file has: their ids, names and kinds.
   public func allBrushes() -> [(id: GUID, name: String, scatters: Bool)] {
     guard let t = try? typeID("BRUSH") else { return [] }
@@ -67,7 +71,8 @@ extension Scene {
       if b.scatters { ch["scatterStrokeSettings"] = try byGUID[g].flatMap { try fields("NodeChange", doc.bytes($0))["scatterStrokeSettings"] } ?? encode(Rough.Scatter()) } else { ch["stretchStrokeSettings"] = try rewrite("StretchStrokeSettings", Data([0]), ["orientation": encoded(1 - backwards)]) }; return seeded(ch)
     case .scatter(let s): try need("scatterStrokeSettings"); return ["scatterStrokeSettings": try encode(s)]
     case .backward(let on): try need("stretchStrokeSettings"); return ["stretchStrokeSettings": try rewrite("StretchStrokeSettings", Data([0]), ["orientation": encoded(on ? backwards : 1 - backwards)])]
-    case .again: try need("strokeSeed"); return ["strokeSeed": seed()] } }
+    case .again: try need("strokeSeed"); return ["strokeSeed": seed()]
+    case .seed(let v): try need("strokeSeed"); var w = Writer(); w.long(v); return ["strokeSeed": w.d] } }
   private func points(forWidths n: Node) throws -> Shape? { n.p.type == "VECTOR" ? try shape(n.index) : nil }
   private func seed() -> Data { var w = Writer(); w.long(UInt64(UInt32.random(in: 1...UInt32.max))); return w.d }
   private func encode(_ s: Rough.Scatter) throws -> Data { try rewrite("ScatterStrokeSettings", Data([0]), ["gap": encoded(max(s.gap, 0.25)), "wiggle": encoded(max(s.wiggle, 0)), "angularJitter": encoded(min(max(s.turn, -180), 180)), "rotation": encoded(min(max(s.rotation, -180), 180)), "sizeJitter": encoded(min(max(s.sizes, 0), 3))]) }
@@ -83,7 +88,7 @@ extension Scene {
     guard let home = heads.indices.first(where: { kind($0) == "CANVAS" && (try? fields("NodeChange", doc.bytes($0))["internalOnly"]).flatMap { $0 } == Data([1]) }) else { throw Refusal(message: "This file has no place for brushes") }
     let box = p.boundingBoxOfPath, id = fresh(), key = newOrders(inRecord: heads[home].guid, 1)[0], blob = addBlob(Self.record(p, 1), s)
     let black = try rewrite("Paint", Data([0]), ["type": encoded(0), "color": encoded(0, 0, 0, 1), "opacity": encoded(1 as CGFloat), "visible": Data([1]), "blendMode": encoded(1)])
-    var ch: [String: Data?] = ["guid": encoded(guid: id), "phase": Data([0]), "parentIndex": parentField(heads[home].guid, key), "type": encoded(type), "name": encoded(text: name), "visible": Data([1]), "opacity": encoded(1 as CGFloat), "size": encoded(box.width, box.height), "transform": matrix(.identity), "strokeWeight": encoded(1 as CGFloat), "fillPaints": encoded(list: [black]),
+    var ch: [String: Data?] = ["guid": encoded(guid: id), "phase": Data([0]), "parentIndex": parentField(heads[home].guid, key), "type": encoded(type), "name": encoded(text: name), "visible": Data([1]), "opacity": encoded(1 as CGFloat), "size": encoded(box.width, box.height), "transform": matrix(.identity), "strokeWeight": encoded(1 as CGFloat), "strokeAlign": encoded(1), "strokeJoin": encoded(0), "fillPaints": encoded(list: [black]),
       "fillGeometry": encoded(list: [try rewrite("Path", Data([0]), ["windingRule": encoded(0), "commandsBlob": encoded(blob), "styleID": encoded(0)])]), "brushType": encoded(scatter == nil ? 0 : 1)]
     let net = Network(p).data, points = addBlob(encoded(net.count) + net, s); ch["vectorData"] = try rewrite("VectorData", Data([0]), ["vectorNetworkBlob": encoded(points), "normalizedSize": encoded(box.width, box.height)])
     if let t = scatter { ch["scatterStrokeSettings"] = try encode(t) }

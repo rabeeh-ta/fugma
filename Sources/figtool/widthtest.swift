@@ -21,6 +21,10 @@ func widthTest(_ dir: URL) throws -> Bool {
   var s = shape(line); check("one width at first", s.widths.isEmpty && s.reach(0.3) == (0.5, 0.5) && s.widthObstacle == nil); s.widths = [stop(0.5, 1), stop(0.2, 0.5)]; check("in order", s.widths.map(\.at) == [0.2, 0.5]); check("wide in the middle", near(s.reach(0.5).up, 1) && near(s.reach(0).up, 0.5) && s.reach(0.35).up > 0.5 && s.reach(0.35).up < 1); s.widths = []; check("none again", s.look.rough == nil)
   check("a line that branches", shape(net([V(0, 0), V(10, 0), V(20, 0), V(10, 10)], [(0, 1), (1, 2), (1, 3)])).widthObstacle != nil); do { var d = shape(line); d.look.dash = [4, 4]; check("a dashed one", d.widthObstacle != nil) }
 
+  // Measured in an outline that another app stored: how far the line reaches to each side, in parts of its weight
+  let five = [stop(0.0551, 1.5), stop(0.4225, 0.5), stop(0.6012, 1), stop(0.8128, 0.5), stop(1, 0.5)], measured: [(CGFloat, CGFloat)] = [(0.001, 0.534), (0.01, 0.828), (0.02, 1.094), (0.03, 1.297), (0.045, 1.465), (0.0551, 1.5), (0.07, 1.495), (0.1, 1.459), (0.15, 1.334), (0.25, 0.956), (0.35, 0.601), (0.4225, 0.5), (0.5, 0.705), (0.55, 0.903), (0.6012, 1), (0.7, 0.777), (0.8128, 0.5), (0.9, 0.5), (1, 0.5)]
+  let offs = measured.map { abs(Rough.reachForTests(five, $0.0) - $0.1) }; print("  furthest from the measured widths: \(String(format: "%.4f", offs.max()!))"); check("as wide as measured everywhere", offs.allSatisfy { $0 < 0.02 }, "\(Swift.zip(measured, offs).filter { $1 >= 0.02 })")
+
   // In a file, turned, inside a turned frame
   let fm = FileManager.default; try fm.createDirectory(at: dir, withIntermediateDirectories: true); let u = dir.appendingPathComponent("width.fig"), v = dir.appendingPathComponent("width-out.fig"); defer { for x in [u, v] { try? fm.removeItem(at: x) } }
   try Blank.write(to: u); let g = try Engine(u), e = g.scene, page = try e.page(0); defer { g.stop() }; e.shown = page; var f: Node!, n: Node!, steps: [Step] = []
@@ -30,6 +34,10 @@ func widthTest(_ dir: URL) throws -> Bool {
   check("20 wide", near(wide(e, n, 0.5), 20, 0.4), "\(wide(e, n, 0.5))"); let now = e.doc.edits.count; _ = now
   do { let st = try e.setWidths([(n, [stop(0, 0.5), stop(0.5, 1, 0.25), stop(1, 0)])]).step; steps.append(st); let q = try e.points(of: n); check("each on its segment", try e.widthSegmentsForTests(n) == [0, 1, 1], "\((try? e.widthSegmentsForTests(n)) ?? [])"); check("written and read", q.widths == [stop(0, 0.5), stop(0.5, 1, 0.25), stop(1, 0)], "\(q.widths)"); check("wider in the middle, a point at the end", near(wide(e, n, 0.5), 25, 0.6) && wide(e, n, 0.98) < 3, "\(wide(e, n, 0.5)) \(wide(e, n, 0.98))")
     let back = e.revert(st, g.archive); check("undone", try e.points(of: n).widths.isEmpty && near(wide(e, n, 0.5), 20, 0.4)); steps[steps.count - 1] = e.revert(back, g.archive); check("and again", try e.points(of: n).widths.count == 3) }
+  // The same line drawn, two pieces that meet where they did
+  do { var q = shape(net([V(0, 0), V(593.3, 0), V(1000, 0)], [(0, 1), (1, 2)]), 40); q.look.cap = 0; var m: Node!; let st = try e.recorded { m = try e.create(Settled(q), in: page); try e.edit(m, .transform(CGAffineTransform(translationX: 0, y: 2000))); try e.edit(m, .strokeWeight(40)); m = try e.setWidths([(m, five)]).nodes[0] }; var worst: CGFloat = 0
+    func half(_ x: CGFloat) -> CGFloat { var h: CGFloat = 0; while h < 80, e.strokes(m, at: CGPoint(x: x, y: h + 0.05), within: 0) { h += 0.1 }; return h / 40 }
+    for (at, r) in measured where at > 0.005 && at < 0.995 { worst = max(worst, abs(half(at * 1000) - r)) }; check("and drawn so", worst < 0.02, "\(worst)"); _ = e.revert(st, g.archive) }
   // What was moved keeps its widths
   do { var q = try e.points(of: n); q.net.points[2].at.x += 100; let r = try e.setPoints(n, Settled(q)); steps.append(r.0); check("points move, widths stay", try e.points(of: n).widths.count == 3) }
   try e.export(from: g.archive, to: v); let o = try Engine(v), p2 = try o.scene.page(0); defer { o.stop() }; o.scene.shown = p2; let m = p2.children[0].children[0]; check("opened again", try o.scene.points(of: m).widths == [stop(0, 0.5), stop(0.5, 1, 0.25), stop(1, 0)])

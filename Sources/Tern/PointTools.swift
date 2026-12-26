@@ -6,8 +6,8 @@ import simd
 extension PointEditor {
   /// What the Bend tool would take hold of.
   enum Aim { case point(Int), piece(Int, Float) }
-  /// Whether a press bends. Holding Command does it with every tool but the pencil.
-  var bends: Bool { tool == .bend || keys.contains(.command) && tool != .pencil && node != nil }
+  /// Whether a press bends. Holding Command does it with every tool but the pencil and the brush.
+  var bends: Bool { tool == .bend || keys.contains(.command) && !tool.free && node != nil }
 
   /// The arrow with a small curve beside it.
   static let bending: NSCursor = {
@@ -41,7 +41,7 @@ extension PointEditor {
 
   /// From the chosen points to the point under the pointer, to the place on a line, or to where a press would put a new point.
   private func span(to p: CGPoint) -> (from: CGRect, to: CGPoint)? {
-    let drawing = tool == .pen && from != nil, roots = tool == .pencil ? [] : drawing ? [from!] : chosen, spots = tool == .pencil ? [] : drawing ? [page(shape.net.points[from!].at)] : chosenSpots; guard !spots.isEmpty, node != nil || drawing else { return nil }
+    let drawing = tool == .pen && from != nil, roots = tool.free ? [] : drawing ? [from!] : chosen, spots = tool.free ? [] : drawing ? [page(shape.net.points[from!].at)] : chosenSpots; guard !spots.isEmpty, node != nil || drawing else { return nil }
     let box = spots.reduce(CGRect.null) { $0.union(CGRect(origin: $1, size: .zero)) }
     if let i = point(at: p) { return roots.contains(i) ? nil : (box, page(shape.net.points[i].at)) }
     if !drawing, let s = shape.net.nearest(own(p), within: 6 * unit) { return (box, page(shape.net.place(s.piece, s.t))) }
