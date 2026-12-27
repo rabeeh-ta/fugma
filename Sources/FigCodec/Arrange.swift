@@ -489,7 +489,7 @@ extension Scene {
   }
 
   /// Puts layers in a new group, or in a new plain frame, where the front one is now.
-  public func group(_ nodes: [Node], frame: Bool, stack: Bool = false) throws -> (Step, Node) {
+  public func group(_ nodes: [Node], frame: Bool, stack: Bool = false, room: CGFloat = 10) throws -> (Step, Node) {
     let l = tops(nodes); guard let front = l.last, let p = front.parent else { throw Refusal.instance }
     for n in l { if let o = obstacle(n) { throw o }
       if n.parent !== p { try canLeave(n, for: p) }; if ["SECTION", "CANVAS"].contains(n.p.type ?? "") { throw Refusal(message: "Sections can't be grouped") }
@@ -507,7 +507,7 @@ extension Scene {
       let bytes = try rewrite("NodeChange", Data([0]), ["guid": g.d, "phase": Data([0]), "parentIndex": parentField(home, key), "type": ty.d, "name": nm.d, "visible": Data([1]), "opacity": one.d, "size": sz.d,
         "transform": matrix(CGAffineTransform(translationX: r.minX, y: r.minY)), "strokeWeight": one.d, "strokeAlign": Data([1]), "strokeJoin": Data([0]), "frameMaskDisabled": Data([stack ? 1 : 0]), "resizeToFit": frame ? nil as Data? : Data([1])])
       made = try include([insert(bytes, Head(guid: id, parent: home, order: key, type: type, name: name), s)], in: p, s)[0]
-      note(list: made, s); let old = l.compactMap(\.parent); try put(l, in: made, at: 0, s); if free { try leaveAlone([made], s) }; if stack { try wrap(made, l, s) }; try refit(old + (stack ? [made] : []), s)
+      note(list: made, s); let old = l.compactMap(\.parent); try put(l, in: made, at: 0, s); if free { try leaveAlone([made], s) }; if stack { try wrap(made, l, s, room: room) }; try refit(old + (stack ? [made] : []), s)
     }
     return (s, made)
   }

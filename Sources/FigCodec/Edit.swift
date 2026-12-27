@@ -127,7 +127,9 @@ extension Scene {
       func edit(_ i: Int, _ ch: [String: Data?]) throws { guard raw.indices.contains(i) else { throw FigError.truncated }; raw[i] = try rewrite("Paint", raw[i], ch) }
       switch change {
       case .add:
-        var c = Writer(), o = Writer(); for v: CGFloat in list == .fills ? [0.85, 0.85, 0.85, 1] : [0, 0, 0, 1] { c.float(v) }; o.float(1)
+        // White on a frame: "Click the plus in the Fill section to add a #FFFFFF fill": https://help.figma.com/hc/en-us/articles/39989625366423
+        let gray: CGFloat = ["FRAME", "SYMBOL", "INSTANCE"].contains(n.p.type ?? "") ? 1 : 0.85
+        var c = Writer(), o = Writer(); for v: CGFloat in list == .fills ? [gray, gray, gray, 1] : [0, 0, 0, 1] { c.float(v) }; o.float(1)
         raw.append(try rewrite("Paint", Data([0]), ["type": Data([0]), "color": c.d, "opacity": o.d, "visible": Data([1]), "blendMode": Data([1])]))
       case .remove(let i): guard raw.indices.contains(i) else { throw FigError.truncated }; raw.remove(at: i)
       case .insert(let i, let l): raw.insert(contentsOf: l, at: min(max(i, 0), raw.count))

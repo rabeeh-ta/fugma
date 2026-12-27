@@ -12,7 +12,7 @@ final class TextWords {
   /// The field has one line, so a new line shows as this sign.
   private var mark = "↵"
   init(_ e: Editor, _ l: [(node: Node, model: TextModel)], on: Bool) {
-    editor = e; nodes = l.map(\.node); self.on = on; group = Group("Text", [field]); field.isEnabled = on; tell(l.map(\.model))
+    editor = e; nodes = l.map(\.node); self.on = on; group = Group("Content", [field]); field.isEnabled = on; tell(l.map(\.model))
     field.commit = { [weak self] in self?.say($0) } }
   /// Shows what the texts say now. "Mixed" where they differ.
   func tell(_ l: [TextModel]) {

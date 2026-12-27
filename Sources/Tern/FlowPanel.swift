@@ -86,7 +86,7 @@ extension Editor {
   func apply(flow n: Node, _ c: [FlowChange]) { act { g in (try g.scene.change(multi.mates(n).map { ($0, c.map { .flow($0) }) }), nil) } }
   /// Gives the selected frame auto layout, or puts the selected layers in a new frame that has it.
   @objc func autoLayout() {
-    actHomes { [self] g in guard !picked.isEmpty else { throw Refusal("Select a frame, or the layers to put in one") }; let was = picked; return try numbered("Frame", { try g.scene.autoLayout(was) }) } }
+    actHomes { [self] g in guard !picked.isEmpty else { throw Refusal("Select a frame, or the layers to put in one") }; let was = picked; return try numbered("Frame", { try g.scene.autoLayout(was, room: CGFloat(Prefs.step)) }) } }
   /// Arrow keys move a layer past its neighbours when the frame around it decides where it goes. False if it doesn't.
   func stepSeated(_ dx: CGFloat, _ dy: CGFloat) -> Bool {
     guard let g = engine else { return false }; if multi.step(dx, dy) { return true }; let l = g.sync { g.scene.tops(picked) }

@@ -229,18 +229,21 @@ extension Scene {
     try write(flow: ch, n); flow.insist(n)
   }
   /// Turns auto layout on for a frame just put around layers. Around a single layer it takes over how that layer fills the space.
-  func wrap(_ made: Node, _ l: [Node], _ s: Step) throws {
+  /// `room`: "Figma automatically used our Big nudge preference, which is set to 10. If we had an existing frame around the text layer before applying auto layout, Figma would maintain the distance": https://help.figma.com/hc/en-us/articles/30981948843927
+  /// Its lessons take that padding away again from frames made around several layers with a text among them (31130329934231, 39989625366423), and never mention any around copies alone.
+  func wrap(_ made: Node, _ l: [Node], _ s: Step, room: CGFloat) throws {
     let up = made.parent?.p.stack ?? 0, one = l.count == 1 && (up == 1 || up == 2) ? l[0] : nil
     try start(made, one == nil ? nil : up, s, reflow(s))
-    // Around one layer there is some room on every side, as for a button. The layer itself stays where it is.
-    if l.count == 1 { let room: CGFloat = 10, sides = ["stackHorizontalPadding", "stackVerticalPadding", "stackPaddingRight", "stackPaddingBottom"]
-      try write(flow: Dictionary(uniqueKeysWithValues: sides.map { ($0, .some(number(room))) }), made); if !seated(made) { try setTransform(made, CGAffineTransform(translationX: -room, y: -room).concatenating(made.p.transform ?? .identity), s) } }
+    // The layers themselves stay where they are.
+    if room > 0, l.count == 1 || l.contains(where: { $0.p.type == "TEXT" }) { let sides = ["stackHorizontalPadding", "stackVerticalPadding", "stackPaddingRight", "stackPaddingBottom"]
+      try write(flow: Dictionary(uniqueKeysWithValues: sides.map { ($0, .some(number(room))) }), made); if made.p.flow?.wrap == true, let z = made.p.size { try setSize(made, CGSize(width: z.width + 2 * room, height: z.height + 2 * room), s) }     // rows stay as wide as they were
+      if !seated(made) { try setTransform(made, CGAffineTransform(translationX: -room, y: -room).concatenating(made.p.transform ?? .identity), s) } }
     guard let one else { return }
     if (one.p.flow?.grow ?? 0) > 0, !one.hugs(up - 1) { try size(made, up - 1, .fill, s, reflow(s)) }; if one.p.flow?.alignSelf == 3, !one.hugs(2 - up) { try size(made, 2 - up, .fill, s, reflow(s)) } }
   /// Turns auto layout on for a frame, or puts the layers in a new frame that has it. Returns the frame.
-  public func autoLayout(_ nodes: [Node]) throws -> (Step, Node) {
+  public func autoLayout(_ nodes: [Node], room: CGFloat = 10) throws -> (Step, Node) {
     let l = tops(nodes); guard let n = l.first else { throw Refusal(message: "Select a frame, or the layers to put in one") }
-    guard l.count == 1, ["FRAME", "SYMBOL"].contains(n.p.type ?? ""), !n.arranges else { return try group(l, frame: true, stack: true) }
+    guard l.count == 1, ["FRAME", "SYMBOL"].contains(n.p.type ?? ""), !n.arranges else { return try group(l, frame: true, stack: true, room: room) }
     if n.insideInstance { throw Refusal.instance }
     return (try change([(n, [.flow(.start)])]), n)
   }
