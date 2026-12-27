@@ -212,6 +212,8 @@ extension Scene {
     if follower { try write(staying(links, n, old, to), to: n, shows: to) }
     try renew(host)
     if room, let s = making { try fit(n, from: CGSize(width: new.width * scale, height: new.height * scale), to: size, s) }
+    // A slot as large as its contents gets the size of those it has here, not of those in the other component. The frames around it are looked at first, while they are in order.
+    if let flow = making?.flow { for k in slots(of: n) where k.isFilled && k.arranges && (k.hugs(0) || k.hugs(1)) { if let c = k.children.first(where: \.flows) { flow.words = true; flow.stir(c); flow.insist(k) } } }
     // Words and text styles that carried over need their letters arranged for the new place.
     let over = try overrides(own(host.index)), mine = Set(try over.filter { e in try parts("NodeChange", e.data).contains { $0.name == "textData" || Self.textFields.contains($0.name) || $0.name == "styleIdForText" } }.map(\.path))
     for t in below(n) where t.isWords { let set = linked(t, "TEXT_DATA").map { t.nearest?.p.assigns?[$0]?.text != nil } ?? false

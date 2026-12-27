@@ -2,7 +2,8 @@ import AppKit
 
 /// Floating surface for menus and pickers. One is open at a time, and a menu opened from inside it lies above it. Closes on an outside click, Escape or leaving the app.
 final class Popup: NSPanel {
-  enum Side { case below, left, right }
+  /// `point`: beside the pointer, moved up or to the left as far as it takes to be seen whole.
+  enum Side { case below, left, right, point }
   static private(set) var current: Popup?
   /// Keeps popups off the screen while the gallery runs its checks.
   static var silent = Driver.hidden     // windows of their own, which would show although the app's is hidden
@@ -63,6 +64,7 @@ final class Popup: NSPanel {
       let under = anchor.minY - 4 - r.minY, over = r.maxY - anchor.maxY - 4
       if let menu, size.height > max(under, over) { size.height = menu.cut(max(under, over, 120) / k) * k }
       o = NSPoint(x: anchor.minX, y: anchor.minY - 4 - size.height); if o.y < r.minY, anchor.maxY + 4 + size.height <= r.maxY { o.y = anchor.maxY + 4 }
+    case .point: if let menu, size.height > r.height { size.height = menu.cut(r.height / k) * k }; o = NSPoint(x: anchor.maxX + size.width > r.maxX ? anchor.minX - size.width : anchor.maxX, y: anchor.minY - size.height)
     case .left: o = NSPoint(x: anchor.minX - 20 - size.width, y: anchor.maxY - size.height); if o.x < r.minX { o.x = anchor.maxX + 12 }
     case .right: if let menu, size.height > r.height { size.height = menu.cut(r.height / k) * k }; o = NSPoint(x: anchor.maxX + 2, y: anchor.maxY + 5 - size.height); if o.x + size.width > r.maxX { o.x = anchor.minX - 2 - size.width } }
     setFrame(NSRect(origin: o, size: size), display: false); setFrame(NSRect(origin: inside(o), size: size), display: true); if size != whole.big { menu?.showHot() }
@@ -200,8 +202,8 @@ final class MenuList: NSView, NSTextFieldDelegate {
     let q = rows.convert(w.convertPoint(fromScreen: p), from: nil), i = scroll.frame.contains(convert(w.convertPoint(fromScreen: p), from: nil)) ? rows.row(at: q) : nil
     if rows.hot != i { rows.hot = i; rows.rest() }; if release, let i { rows.choose(i) }
   }
-  @discardableResult static func show(_ entries: [MenuEntry], from rect: NSRect, in view: NSView, search: Bool = false, sieve: MenuSieve? = nil, onClose: @escaping () -> Void = {}) -> MenuList? {
-    let m = MenuList(entries, search: search, minWidth: max(160, rect.width), sieve: sieve); return Popup.show(m, from: rect, in: view, focus: m.input ?? m.rows, onClose: onClose) == nil ? nil : m }
+  @discardableResult static func show(_ entries: [MenuEntry], from rect: NSRect, in view: NSView, search: Bool = false, sieve: MenuSieve? = nil, side: Popup.Side = .below, onClose: @escaping () -> Void = {}) -> MenuList? {
+    let m = MenuList(entries, search: search, minWidth: max(160, rect.width), sieve: sieve); return Popup.show(m, from: rect, in: view, side: side, focus: m.input ?? m.rows, onClose: onClose) == nil ? nil : m }
 }
 
 final class MenuRows: NSView {
@@ -320,7 +322,7 @@ final class MenuRows: NSView {
 
 /// Right-click menus in the same style. Call from `rightMouseDown` or `menu(for:)`.
 enum ContextMenu {
-  @discardableResult static func show(_ entries: [MenuEntry], at e: NSEvent, in v: NSView) -> MenuList? { let p = v.convert(e.locationInWindow, from: nil); return MenuList.show(entries, from: NSRect(x: p.x, y: p.y, width: 1, height: 1), in: v) }
+  @discardableResult static func show(_ entries: [MenuEntry], at e: NSEvent, in v: NSView) -> MenuList? { let p = v.convert(e.locationInWindow, from: nil); return MenuList.show(entries, from: NSRect(x: p.x, y: p.y, width: 1, height: 1), in: v, side: .point) }
 }
 
 private var partsKey: UInt8 = 0

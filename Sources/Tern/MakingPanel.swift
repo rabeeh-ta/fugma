@@ -55,7 +55,7 @@ extension Editor {
   }
   /// "Hover over the slot property name … Add instances": https://help.figma.com/hc/en-us/articles/38231200344599. What is in the slot stays, whatever is added.
   private func slotRow(_ n: Node, _ p: ComponentProperty, _ g: Engine) -> NSView? {
-    guard let k = g.sync({ g.scene.slots(of: n).first { g.scene.slotSource($0)?.def == p.id } }) else { return nil }
+    guard let k = g.sync({ g.scene.slot(of: n, for: p.id) }) else { return nil }
     let at = Spot(), name = caption(p.name), add = Button("", icon: "plus", .ghost, size: .compact, help: "Add instances") { [weak self] in if let v = at.view { self?.offerInstances(for: k, from: v.bounds, in: v) { _ in } } }; at.view = add
     let r = row([name, NSView()] + (k.isFilled ? [label("[Modified]", 11)] : []) + [add]); r.distribution = .fill; return r }
   /// The same rows for a copy on the page and for one that is only tried. `part`: the component it shows.

@@ -48,7 +48,8 @@ enum D: Int, CaseIterable {
 /// Every read is still checked against the end of the buffer.
 final class Plan {
   enum Kind: UInt8 { case unknown, byte, varuint, float, string, int64, varuints, floats, empty, structure, message }
-  struct Op { var kind = Kind.unknown, array = false, tag = F.none, n: Int32 = 0 }
+  /// `holds`: an id, or something with ids in it.
+  struct Op { var kind = Kind.unknown, array = false, tag = F.none, holds = false, n: Int32 = 0 }
   private struct Span { var first: Int32, count: Int32 }
   typealias Ptr = UnsafePointer<UInt8>
   static let maxDepth = 64       // nesting is untrusted: stop before the stack runs out. The large test files open well within this.
@@ -61,7 +62,11 @@ final class Plan {
     // Structures that hold nothing, however they are nested, take no bytes, so reading them could go on without end.
     var hollow = defs.map { $0.kind == .structure }, again = true
     while again { again = false; for i in defs.indices where hollow[i] { if defs[i].fields.contains(where: { $0.isArray || $0.type < 0 || !hollow[$0.type] }) { hollow[i] = false; again = true } } }
-    func leaf(_ t: Int) -> Op {
+    // Where ids can be: https://github.com/evanw/kiwi, the schema says it.
+    var ided = defs.map { $0.kind == .structure && $0.name == "GUID" && $0.fields.count == 2 && $0.fields.allSatisfy { !$0.isArray && ($0.type == -3 || $0.type == -4) } }, more = true
+    while more { more = false; for i in defs.indices where !ided[i] && defs[i].kind != .enumeration { if defs[i].fields.contains(where: { $0.type >= 0 && ided[$0.type] }) { ided[i] = true; more = true } } }
+    func leaf(_ t: Int) -> Op { var o = bare(t); o.holds = t >= 0 && ided[t]; return o }
+    func bare(_ t: Int) -> Op {
       switch t {
       case -1, -2: return Op(kind: .byte)
       case -3, -4: return Op(kind: .varuint)
@@ -101,6 +106,8 @@ final class Plan {
     guard o.kind != .unknown else { throw FigError.unknownField(names[def], id) }
     return o
   }
+  /// The parts of a structure, one after the other.
+  func each(_ def: Int, _ f: (Op) throws -> Void) rethrows { let s = spans[def]; for i in 0..<Int(s.count) { try f(ops[Int(s.first) + i]) } }
   /// The step for one value of a schema type, not counting `isArray`.
   func one(_ t: Int) -> Op {
     switch t {

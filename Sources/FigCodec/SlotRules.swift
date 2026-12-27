@@ -38,6 +38,9 @@ extension Scene {
     return (rules(f), f["description"].flatMap { try? read($0) { try $0.string() } } ?? "", keys(f).count) }
   /// Where the preferred components of a slot are looked up: the component and the property's id. For `preferred`.
   public func slotSource(_ p: Node) -> (part: Int, def: GUID)? { source(p).map { ($0.home, $0.id) } }
+  /// The slot in a copy that a property of its component is about. In a set, the variant's property stands for one of the set.
+  public func slot(of n: Node, for id: GUID) -> Node? {
+    let up = component(of: n).flatMap { allDefs($0).first { $0.id == id }?.up }; return slots(of: n).first { let d = slotSource($0)?.def; return d != nil && (d == id || d == up) } }
   /// The slots of a copy that have limits, or the one that is given. Every layer in a slot counts, hidden ones too.
   public func slotReports(_ n: Node) -> [SlotReport] {
     guard canHaveSlots else { return [] }; return (n.isSlot && n.insideInstance ? [n] : slots(of: n)).compactMap(slotReport) }

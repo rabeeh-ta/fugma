@@ -157,14 +157,14 @@ extension Scene {
     // Everything is read before anything is changed, so a problem leaves the design as it was.
     let places = try s.edits.filter { !$0.value.isEmpty }.mapValues(place)
     for (i, p) in places where i < n && p.guid != guid(of: i) { throw FigError.badSchema("another version") }
-    var gone: [Int] = [], here: [Int] = [], session: UInt64 = 0, local: UInt64 = 0
+    var gone: [Int] = [], here: [Int] = []
     for i in n..<(n + s.added) {
       _ = doc.addSlot(); let p = places[i]; appendHead(p.map { Head(guid: $0.guid, parent: $0.parent, order: $0.order, type: $0.type, name: $0.name) } ?? Head())
-      if let p { here.append(i); if p.guid >> 32 > session { session = p.guid >> 32; local = 0 }; if p.guid >> 32 == session { local = max(local, p.guid & 0xffffffff) } } }
+      if p != nil { here.append(i) } }
     for i in s.edits.keys where i < n { let h = heads[i]; guard let p = places[i] else { gone.append(i); continue }; if p.type != h.type { setHeadType(i, p.type) }; if p.parent != h.parent || p.order != h.order { gone.append(i); here.append(i) } }
     unlist(gone); for i in here where i < n { setHeadParent(i, places[i]!.parent); setHeadOrder(i, places[i]!.order) }
     doc.edits = s.edits; for b in s.blobs { _ = doc.addBlob(record: b) }; for (k, d) in s.images where a.entries[k] == nil { a.added[k] = d }
     listRecords(here); findPages(); trim(); varCache = [:]; modes.restart()
-    let most = max(doc.columns.guid.lazy.map { $0 >> 32 }.max() ?? 0, session); if session > 0 { nextSession = most; nextLocal = session == most ? local : 0; if nextLocal == 0 { nextSession += 1; nextLocal = 1 } }
+    nextSession = 0; nextLocal = 0     // new ids start above everything that is there now, also ids that belong to no layer
   }
 }

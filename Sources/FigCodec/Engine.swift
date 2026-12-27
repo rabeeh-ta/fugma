@@ -31,6 +31,7 @@ public final class Engine: @unchecked Sendable {
     s.modes.start(); if !met.isEmpty { s.modes.met(Dictionary(uniqueKeysWithValues: met.map { ($0, 0) })) }; if !look.isEmpty || !met.isEmpty { s.modes.show(look) }; self.init(e.archive, s) }
   private init(_ a: Archive, _ s: Scene) {
     archive = a; scene = s; painter = Painter(s, a)
+    let ids = s.doc.used; DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1.5) { ids.start() }     // before the first new layer asks
     loader.maxConcurrentOperationCount = Painter.decoders; loader.qualityOfService = .userInitiated
     let t = Thread { [weak self] in while let job = self?.nextJob() { autoreleasepool { self?.turn(job) } } }
     t.stackSize = 16 << 20; t.qualityOfService = .userInteractive; t.start()

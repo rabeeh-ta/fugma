@@ -17,7 +17,7 @@ extension Scene {
   func parentField(_ parent: GUID, _ order: String) -> Data {
     var w = Writer(); w.uint(Int(parent >> 32)); w.uint(Int(parent & 0xffffffff)); w.string(order); return w.d
   }
-  func fresh() -> GUID { if nextLocal == 0 { nextSession = (doc.columns.guid.lazy.map { $0 >> 32 }.max() ?? 0) + 1 }; nextLocal += 1; return nextSession << 32 | nextLocal }
+  func fresh() -> GUID { if nextLocal == 0 { nextSession = doc.freeSession() }; nextLocal += 1; return nextSession << 32 | nextLocal }
   func enlist(_ i: Int) { let h = heads[i]; if byGUID[h.guid] == nil { byGUID[h.guid] = i }; var k = kids[h.parent] ?? []; let at = k.firstIndex { h.order.utf8.lexicographicallyPrecedes(heads[$0].order.utf8) } ?? k.count; k.insert(i, at: at); kids[h.parent] = k }
   private func delist(_ i: Int) { kids[heads[i].parent]?.removeAll { $0 == i } }
 

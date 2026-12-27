@@ -69,7 +69,7 @@ public final class FigDocument {
 
   /// The same bytes and changes once more, for work the first must not hear of. Nothing is copied until one of the two changes.
   init(beside d: FigDocument) {
-    version = d.version; schema = d.schema; schemaChunk = d.schemaChunk; message = d.message; nodes = d.nodes; blobs = d.blobs; columns = d.columns; edits = d.edits; nodeSection = d.nodeSection; blobSection = d.blobSection; added = d.added; blobList = d.newBlobs }
+    version = d.version; schema = d.schema; schemaChunk = d.schemaChunk; message = d.message; nodes = d.nodes; blobs = d.blobs; columns = d.columns; edits = d.edits; nodeSection = d.nodeSection; blobSection = d.blobSection; added = d.added; blobList = d.newBlobs; used = d.used }
 
   public init(canvas: Data) throws {
     Trace.mark("document start")
@@ -118,6 +118,10 @@ public final class FigDocument {
 
   /// Records added since opening come after the ones in the file. Their bytes are always in `edits`.
   private var added = 0
+  /// The ids this file uses, for new ones.
+  lazy var used = UsedIDs(message, nodes, schema.plan, (try? schema.plan.def(.NodeChange)) ?? 0)
+  /// The first half for new ids, above that of every layer and one that nothing else in the file has either.
+  func freeSession() -> UInt64 { var s = (columns.guid.lazy.map { $0 >> 32 }.max() ?? 0) + 1; let u = used.all.union(UsedIDs.inside(edits.values, schema.plan, (try? schema.plan.def(.NodeChange)) ?? 0)); while u.contains(Int(s)) { s += 1 }; return s }
   /// Current bytes of a record, including edits.
   func bytes(_ i: Int) -> Data { edits[i] ?? message.subdata(in: nodes[i]) }
   /// False again once every change has been undone. A layer that was added and then undone does not count.

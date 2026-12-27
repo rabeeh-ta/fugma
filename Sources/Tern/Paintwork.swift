@@ -82,9 +82,13 @@ extension Editor {
     // Switched off it is flat in Figma as well.
     guard s.turned && s.shown || s.perspective && s.looks || s.keeps else { return out }
     let t = label(l.count > 1 ? "Fugma shows these layers flat for now" : "Fugma shows this layer flat for now", 11); t.lineBreakMode = .byWordWrapping; t.maximumNumberOfLines = 0; t.preferredMaxLayoutWidth = 200; t.toolTip = "The 3D settings stay in the file as they are"; return out + [t] }
+  /// "Applying a glass effect to a layer automatically changes the layer's fill opacity to 20%": https://help.figma.com/hc/en-us/articles/38456797147415. A fill that lets something through already stays.
+  private func glass(_ n: Node, _ i: Int) {
+    endTrial(); act(on: meant(n)) { [weak self] g in guard let self else { return (Step(), nil) }
+      return (try g.scene.change(meant(n).map { k in (k, [.effect(.kind(i, 8))] + (k.p.fills ?? []).enumerated().filter { $0.element.visible && $0.element.opacity > 0.999 }.map { .paint(.fills, .opacity($0.offset, 0.2)) }) }), nil) } }
   private func effect(_ n: Node, _ i: Int, _ e: Effect) -> NSView {
     let known = EffectChange.names[e.type] != nil, title = EffectChange.names[e.type] ?? [7: "Noise", 8: "Glass", 9: "Shader"][e.type] ?? "Effect", order = EffectChange.order, kind = Dropdown(help: "Effect type")
-    if known { kind.items = order.map { EffectChange.names[$0]! }; kind.index = order.firstIndex(of: e.type) ?? 0; kind.pick = { [weak self] k in self?.apply(n, .effect(.kind(i, order[k]))) }; tries(kind, meant(n)) { [.effect(.kind(i, order[$0]))] }
+    if known { kind.items = order.map { EffectChange.names[$0]! }; kind.index = order.firstIndex(of: e.type) ?? 0; kind.pick = { [weak self] k in if order[k] == 8 { self?.glass(n, i) } else { self?.apply(n, .effect(.kind(i, order[k]))) } }; tries(kind, meant(n)) { [.effect(.kind(i, order[$0]))] }
       // Kinds this layer has as many of as it can are gray.
       let rest = (n.p.effects ?? []).enumerated().filter { $0.offset != i }.map(\.element); kind.custom = { [weak kind] in guard let kind else { return [] }; return zip(kind.entries, order).map { e, t in var e = e; e.enabled = EffectChange.fits(t, rest); return e } } } else { kind.items = [title]; kind.isEnabled = false }
     let mix = { [weak self] in BlendMenu.button(i, e, tries: { c in guard let self, let g = self.engine else { return }; let l = self.meant(n); self.hands.attempt(l) { _ in try g.scene.change(l.map { ($0, [.effect(c)]) }) } }, untry: { self?.hands.stop() }, send: { self?.apply(n, .effect($0)) }) }
