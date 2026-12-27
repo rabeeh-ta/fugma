@@ -28,7 +28,7 @@ extension Editor {
     act { g in let s = g.scene
       func liked(_ f: () throws -> GUID?) throws -> Step { try s.recorded { if let id = try f(), !d.preferred.isEmpty { _ = try s.setPreferred(n, id, d.preferred) } } }
       switch kind { case .plain: return (try liked { try s.addProperty(n, d.name, d.value).1 }, nil); case .slot: return (try liked { try s.addProperty(n, d.name, nil, slot: true).1 }, nil); case .variant: let one = n.p.type == "SYMBOL", st = try s.addAxis(n, d.name, value: d.word); return (st, one ? n.parent.map { [$0] } : nil)     // a component that became a set: that is what has the property
-      case .from(let f): return (try liked { _ = try s.makeProperty(n, f, name: d.name, value: d.value); return s.mainProperties(n).last { $0.name == d.name }?.id }, nil) } }
+      case .from(let f): return (try liked { let had = Set(s.mainProperties(n).map(\.id)); _ = try s.makeProperty(n, f, name: d.name, value: d.value); return s.mainProperties(n).first { !had.contains($0.id) }?.id }, nil) } }
     if Editor.refusals == was, SideWindow.current?.aside.key == "new property" { SideWindow.current?.close() } }
 
   /// The control for a value of one kind.
