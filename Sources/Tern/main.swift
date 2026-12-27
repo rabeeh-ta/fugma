@@ -634,15 +634,19 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
       for q in [t, i, s] as [NSView] { q.translatesAutoresizingMaskIntoConstraints = false; q.centerYAnchor.constraint(equalTo: v.centerYAnchor).isActive = true }
       NSLayoutConstraint.activate([i.leadingAnchor.constraint(equalTo: v.leadingAnchor), i.widthAnchor.constraint(equalToConstant: 16), i.heightAnchor.constraint(equalToConstant: 16), t.leadingAnchor.constraint(equalTo: i.trailingAnchor, constant: 7), s.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -52)])
       let rest = t.trailingAnchor.constraint(equalTo: s.leadingAnchor), m = ModeTag(); rest.isActive = true; v.addSubview(m); m.centerYAnchor.constraint(equalTo: v.centerYAnchor).isActive = true; m.stand(after: t, before: s, instead: rest); return v }()
-    if n === typedRow { let (icon, word) = Self.look(n), ink = Self.isComponent(n, engine) ? UI.part : Look.ink; Weigher.mark(v, ""); v.subviews.lazy.compactMap { $0 as? ModeTag }.first?.show([]); v.textField!.stringValue = n.p.name ?? ""; v.textField!.textColor = ink; v.imageView!.image = Self.icon(icon, word); v.imageView!.contentTintColor = ink; v.imageView!.alphaValue = 1; return v }
+    if n === typedRow { v.textField!.font = UI.font(12); let (icon, word) = Self.look(n), ink = Self.isComponent(n, engine) ? UI.part : Look.ink; Weigher.mark(v, ""); v.subviews.lazy.compactMap { $0 as? ModeTag }.first?.show([]); v.textField!.stringValue = n.p.name ?? ""; v.textField!.textColor = ink; v.imageView!.image = Self.icon(icon, word); v.imageView!.contentTintColor = ink; v.imageView!.alphaValue = 1; return v }
     let weight = weigher.text(n); Weigher.mark(v, weight.isEmpty && stays(n) ? "Fixed" : weight)
     modes.mark(v, n)
     let (icon, word) = Self.look(n), part = Self.isComponent(n, engine), ink = part ? UI.part : Look.ink
+    // "Figma bolds top-level frames in the layers panel and shows the name of any top-level frames on the canvas": https://help.figma.com/hc/en-us/articles/360041539473
+    v.textField!.font = UI.font(12, Self.isTop(n) ? .semibold : .regular)
     v.textField!.stringValue = Self.shown(name: n).split(whereSeparator: \.isNewline).joined(separator: " "); v.textField!.textColor = n.p.visible == false ? ink.withAlphaComponent(0.4) : ink
     v.imageView!.image = Self.icon(icon, word); v.imageView!.contentTintColor = ink; v.imageView!.alphaValue = n.p.visible == false ? 0.4 : 1; return v
   }
   private static var icons: [String: NSImage] = [:]
   private static func icon(_ name: String, _ type: String?) -> NSImage? { let k = name + (type ?? ""); if let i = icons[k] { return i }; let i = LayerIcon.image(name).map { $0.copy() as! NSImage }; i?.accessibilityDescription = type; icons[k] = i; return i }
+  /// A frame or component that lies on the page itself, or in a section on it.
+  static func isTop(_ n: Node) -> Bool { ["FRAME", "SYMBOL"].contains(n.p.type ?? "") && !n.isGroup && ["CANVAS", "SECTION"].contains(n.parent?.p.type ?? "") }
   func outlineView(_ o: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
     let n = item as! Node, id = NSUserInterfaceItemIdentifier("row"), r = o.makeView(withIdentifier: id, owner: nil) as? LayerRow ?? { let r = LayerRow(); r.identifier = id; return r }()
     if n === typedRow { r.toggle = {}; r.forced = false; r.locked = false; r.lockable = false; r.isNew = false; return r }
