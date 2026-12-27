@@ -110,8 +110,9 @@ final class SVGStyles {
     var v = e.a; let own = e.a["style"].map(Self.said) ?? []; var strong: [String: String] = [:]
     if count > 0 { let mine = (e.a["class"] ?? "").split(whereSeparator: \.isWhitespace).prefix(50).map(String.init), named = e.a["id"].flatMap { ids[$0] }
       func fits(_ r: Rule) -> Bool { (r.tag == nil || r.tag == e.tag) && r.classes.allSatisfy(mine.contains) }
-      let key = e.tag + "|" + mine.joined(separator: " "), l = { (self.tags["*"] ?? []) + (self.tags[e.tag] ?? []) + mine.flatMap { self.classes[$0] ?? [] }.filter(fits) }
-      work += 1; if ready.count > 5000, ready[key] == nil { work += (tags["*"]?.count ?? 0) + (tags[e.tag]?.count ?? 0) + mine.reduce(0) { $0 + (classes[$1]?.count ?? 0) }; if work > 5_000_000 { return v } }       // nobody writes that by hand
+      let key = e.tag + "|" + mine.joined(separator: " ")
+      func l() -> [Rule] { var o: [Rule] = tags["*"] ?? []; o += tags[e.tag] ?? []; for c in mine { o += (classes[c] ?? []).filter(fits) }; return o }
+      work += 1; if ready.count > 5000, ready[key] == nil { let any: Int = tags["*"]?.count ?? 0, own: Int = tags[e.tag]?.count ?? 0; work += any + own; for c in mine { work += classes[c]?.count ?? 0 }; if work > 5_000_000 { return v } }       // nobody writes that by hand
       let q: (weak: [String: String], strong: [String: String]); if let named { q = sum(l() + named.filter(fits)) } else if let r = ready[key] { q = r } else { q = sum(l()); ready[key] = q }
       v.merge(q.weak) { $1 }; strong = q.strong }
     for s in own where !s.strong { v[s.k] = s.v }; v.merge(strong) { $1 }; for s in own where s.strong { v[s.k] = s.v }; return v }

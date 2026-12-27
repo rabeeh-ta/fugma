@@ -27,6 +27,7 @@ extension Scene {
   public func strokes(_ n: Node, at p: CGPoint, within reach: CGFloat) -> Bool {
     let q = n.p, z = q.size ?? .zero, w = max(q.strokeWeight ?? 1, n.strokeSides.max() ?? 0); guard (q.strokes ?? []).contains(where: \.visible), CGRect(origin: .zero, size: z).insetBy(dx: -reach - w * 2, dy: -reach - w * 2).contains(p) else { return false }
     if q.type == "TEXT" { return CGRect(origin: .zero, size: z).contains(p) }
-    if let g = lineGeo(n), !g.isEmpty { let l = outlines(g, q.geoScale ?? 1), r = reach * 0.7; return [(0, 0), (reach, 0), (-reach, 0), (0, reach), (0, -reach), (r, r), (-r, r), (r, -r), (-r, -r)].contains { l.contains(CGPoint(x: p.x + $0.0, y: p.y + $0.1), using: .winding) } }
+    if let g = lineGeo(n), !g.isEmpty { let l = outlines(g, q.geoScale ?? 1), r: CGFloat = reach * 0.7, near: [CGVector] = [.zero, CGVector(dx: reach, dy: 0), CGVector(dx: -reach, dy: 0), CGVector(dx: 0, dy: reach), CGVector(dx: 0, dy: -reach), CGVector(dx: r, dy: r), CGVector(dx: -r, dy: r), CGVector(dx: r, dy: -r), CGVector(dx: -r, dy: -r)]
+      return near.contains { (v: CGVector) -> Bool in l.contains(CGPoint(x: p.x + v.dx, y: p.y + v.dy), using: .winding) } }
     guard let f = filled(n) ?? (Painter.boxes.contains(q.type ?? "") ? boxed(n) : nil) else { return false }; return f.copy(strokingWithWidth: max(w, reach) * 2, lineCap: .round, lineJoin: .round, miterLimit: 4).contains(p, using: .winding) }
 }

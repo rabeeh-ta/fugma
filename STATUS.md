@@ -274,7 +274,7 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 - Hiding or growing a layer in an auto layout that shrinks left its old picture behind.
 - A gradient, a pattern, grain or glass in something 0 wide ran over everything around it.
 - An instance pasted into another file couldn't be pasted again once the first paste was undone.
-- The code builds with Swift 6.3 as well as 6.1.
+- GitHub builds with an older Swift than 6.3, and it refused five lines of the version of 27 December that 6.3 takes. They are written in simpler steps now. GitHub stopped before the app's own code, so only a passed build there shows that nothing else is left.
 - Six tests (`sizestest`, `shapetest`, `extrastest`, `helperstest`, `newtest`, `makingtest`) ended as passed even when a check in them failed. They fail now.
 - Lines kept their old picture on the canvas after a change of their dash cap, until something else changed.
 - A text layer renamed by hand kept taking the name of its words.

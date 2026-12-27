@@ -84,9 +84,11 @@ extension Shape {
   /// How much an outline covers.
   static func size(_ p: CGPath, _ rule: CGPathFillRule) -> CGFloat {
     var s: CGFloat = 0, from = CGPoint.zero, at = from
-    p.normalized(using: rule).applyWithBlock { e in let q = e.pointee.points; func to(_ b: CGPoint) { s += at.x * b.y - b.x * at.y; at = b }
+    func to(_ b: CGPoint) { s += at.x * b.y - b.x * at.y; at = b }
+    func bend(_ a: CGPoint, _ c: CGPoint, _ b: CGPoint, _ t: CGFloat) -> CGPoint { let u: CGFloat = 1 - t, x: CGFloat = u * u * a.x + 2 * u * t * c.x + t * t * b.x, y: CGFloat = u * u * a.y + 2 * u * t * c.y + t * t * b.y; return CGPoint(x: x, y: y) }
+    p.normalized(using: rule).applyWithBlock { (e: UnsafePointer<CGPathElement>) -> Void in let q = e.pointee.points
       switch e.pointee.type { case .moveToPoint: at = q[0]; from = at; case .addLineToPoint: to(q[0]); case .closeSubpath: to(from)
-        case .addQuadCurveToPoint: let a = at, c = q[0], b = q[1]; for i in 1...12 { let t = CGFloat(i) / 12, u = 1 - t; to(CGPoint(x: u * u * a.x + 2 * u * t * c.x + t * t * b.x, y: u * u * a.y + 2 * u * t * c.y + t * t * b.y)) }
+        case .addQuadCurveToPoint: let a = at, c = q[0], b = q[1]; for i in 1...12 { to(bend(a, c, b, CGFloat(i) / 12)) }
         case .addCurveToPoint: let k = Curve(a: at, c: q[0], d: q[1], b: q[2], straight: false); for i in 1...12 { to(i == 12 ? q[2] : k.at(CGFloat(i) / 12)) }
         @unknown default: break } }
     return abs(s) / 2 }

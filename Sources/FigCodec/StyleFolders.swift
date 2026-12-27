@@ -83,8 +83,8 @@ extension Scene {
   /// A new name for one folder. "A/B" makes it a folder in a folder.
   public func rename(folder p: [String], _ k: StyleKind, to name: String) throws -> (Step, [String]) {
     let new = SharedStyle.parts(name); guard !p.isEmpty, name.contains(where: { $0 != "/" && !$0.isWhitespace }) else { throw Refusal(message: "A folder needs a name") }
-    let all = own(styles: k), some = try mine([.folder(p)], k), to = p.dropLast() + new
-    return (try step { s in for x in some { let n = to + x.parts.dropFirst(p.count); if n == x.parts { continue }; note(x.node, s); try patch(x.node, ["name": encoded(text: named(Array(n), x, [x] + all))]) } }, Array(to)) }
+    let all = own(styles: k), some = try mine([.folder(p)], k), to: [String] = Array(p.dropLast()) + new
+    return (try step { s in for x in some { let n: [String] = to + Array(x.parts.dropFirst(p.count)); if n == x.parts { continue }; note(x.node, s); try patch(x.node, ["name": encoded(text: named(n, x, [x] + all))]) } }, to) }
   /// Deletes what is chosen. Layers keep how they look.
   public func delete(styles l: [StylePick], _ k: StyleKind) throws -> (Step, Int) { let some = try mine(l, k); return (try recorded { for s in some { _ = try delete(s) } }, some.count) }
   /// Copies of what is chosen, right below it.
