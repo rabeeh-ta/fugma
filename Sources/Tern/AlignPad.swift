@@ -152,7 +152,7 @@ extension Editor {
     let some = own && !inside, seat = some && l.allSatisfy { $0.parent?.arranges == true && g?.scene.hindrance($0) == nil }
     inspector.limit([]); placed.isHidden = !seat; placed.chosen = seat && l.allSatisfy { $0.p.absolute == true }; guard some else { return }
     let show = (0..<4).filter { Self.asked.codes.contains(24 + $0) }; guard !show.isEmpty, l.allSatisfy(\.takesLimits) else { return }; let all = l.map(limits)
-    let f = show.map { k -> Field in let c = 24 + k, f = Field(["Min W", "Max W", "Min H", "Max H"][k], range: 0...1e6, help: ["Min width", "Max width", "Min height", "Max height"][k] + ". Empty is no limit"); let v = Set(all.map { $0[k] > 0 ? Field.text(Double($0[k])) : "" }); f.placeholder = "None"; if v.count == 1 { f.value = v.first! } else { f.isMixed = true }; f.codes = [c]
+    let f = show.map { k -> Field in let c = 24 + k, f = Field(["Min W", "Max W", "Min H", "Max H"][k], range: 0...1e6, help: ["Min width", "Max width", "Min height", "Max height"][k] + ". Empty is no limit"); if Self.fresh == c { DispatchQueue.main.async { [weak f] in guard let f, f.window != nil else { return }; Self.fresh = nil; f.type() } }; let v = Set(all.map { $0[k] > 0 ? Field.text(Double($0[k])) : "" }); f.placeholder = "None"; if v.count == 1 { f.value = v.first! } else { f.isMixed = true }; f.codes = [c]
       f.each = { [weak self] g in self?.limit(c) { n in let v = self?.limits(n)[k] ?? 0; return v > 0 ? CGFloat(max(g(Double(v)), 0)) : 0 } }
       f.commit = { [weak self] in if let v = Double($0) { self?.limit(c, CGFloat(v)) } }; f.scrubbed = { [weak self] in self?.limit(c, CGFloat($0)) }
       f.special = { [weak self] t in guard t.trimmingCharacters(in: .whitespaces).isEmpty else { return false }; Self.asked.codes.remove(c); self?.limit(c, 0); return true }
@@ -162,7 +162,9 @@ extension Editor {
   /// A press on the W or H of a layer with limits shows their fields.
   func revealLimits(_ l: [Node], _ d: Int) { for n in l { let v = n.limits(d); if v.least != nil { Self.asked.codes.insert(24 + 2 * d) }; if v.most != nil { Self.asked.codes.insert(25 + 2 * d) } }; wireVariables(l) }
   /// Shows a field for a limit. It starts at the size each layer has.
-  private func ask(_ l: [Node], _ c: Int) { Self.asked.layers = l.map(\.index); Self.asked.codes.insert(c); if l.contains(where: { $0.proportions != nil }) { Self.asked.codes.insert(c < 26 ? c + 2 : c - 2) }; limit(c) { n in let z = n.p.size ?? .zero; return (c < 26 ? z.width : z.height).rounded() } }
+  /// "From the new field that appears, enter a value": https://help.figma.com/hc/en-us/articles/360040451373. It is ready for typing, or the digits would go to the canvas and change the opacity.
+  private static var fresh: Int?
+  private func ask(_ l: [Node], _ c: Int) { Self.fresh = c; DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { Self.fresh = nil }; Self.asked.layers = l.map(\.index); Self.asked.codes.insert(c); if l.contains(where: { $0.proportions != nil }) { Self.asked.codes.insert(c < 26 ? c + 2 : c - 2) }; limit(c) { n in let z = n.p.size ?? .zero; return (c < 26 ? z.width : z.height).rounded() } }
   private func limit(_ c: Int, _ v: CGFloat) { limit(c) { _ in v } }
   /// Takes both limits of a side away. With a locked aspect ratio those of the other side go too, which came with them.
   private func unlimit(_ l: [Node], _ d: Int) {
