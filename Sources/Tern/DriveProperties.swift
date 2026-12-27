@@ -4,7 +4,7 @@ import FigCodec
 /// Test commands for the rows of properties, their windows and the Instance menu. They press where the thing is, as a mouse would.
 extension Driver {
   private func all<T: NSView>(_ v: NSView) -> [T] { (v as? T).map { [$0] } ?? [] + v.subviews.flatMap { all($0) as [T] } }
-  private var roots: [NSView] { [SideWindow.current?.contentView, editor.root].compactMap { $0 } }
+  private var roots: [NSView] { [Popup.current?.contentView, SideWindow.current?.contentView, editor.root].compactMap { $0 } }
   private func spot(_ v: NSView, _ x: CGFloat = 60) -> NSPoint { v.scrollToVisible(v.bounds); let p = v.convert(NSPoint(x: min(x, v.bounds.width - 4), y: v.bounds.midY), to: nil); return editor.window.convertPoint(fromScreen: v.window!.convertPoint(toScreen: p)) }
   /// Returns false for a line it does not know.
   func properties(_ w: [String], _ line: String) -> Bool {
