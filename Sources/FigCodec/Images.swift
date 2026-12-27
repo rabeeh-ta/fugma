@@ -123,10 +123,10 @@ extension Scene {
   public func fill(_ l: [Node], with p: Photo, _ list: PaintList, at i: Int?, _ a: Archive) throws -> Step {
     try recorded(a) { addImage("images/" + p.hash, p.data, recorder!, a)
       _ = try change(l.map { n in let c = ((list == .fills ? n.p.fills : n.p.strokes) ?? []).count; return (n, [.look(.picture(list, min(i ?? c, c), .use(p)))]) }) } }
-  /// Gives layers a picture instead of all the fills they have.
+  /// Gives layers a picture instead of all the fills they have. As a new fill, because one that is hidden or see-through would keep that.
   public func fill(_ l: [Node], only p: Photo, _ a: Archive) throws -> Step {
     try recorded(a) { addImage("images/" + p.hash, p.data, recorder!, a)
-      _ = try change(l.map { n in (n, (n.p.fills ?? []).indices.reversed().map { .paint(.fills, .remove($0)) } + [.look(.picture(.fills, 0, .use(p)))])     // not in place of a fill that is hidden or see-through }) } }
+      _ = try change(l.map { n in (n, (n.p.fills ?? []).indices.reversed().map { .paint(.fills, .remove($0)) } + [.look(.picture(.fills, 0, .use(p)))]) }) } }
   /// Places pictures side by side at their own size, the first with its middle at `at` on the page.
   /// Puts pictures in the place of layers, in the same order and in one step. Each has the name of its layer.
   public func rasterize(_ l: [(node: Node, photo: Photo, frame: CGRect)], _ a: Archive) throws -> (Step, [Node]) {
