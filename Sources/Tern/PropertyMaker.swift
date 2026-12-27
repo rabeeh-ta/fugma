@@ -6,7 +6,7 @@ import FigCodec
 extension Editor {
   enum NewProperty { case plain(Scene.Value?), slot, variant, from(LinkField)
     var suggestion: String { switch self { case .plain(.bool?): return "Show"; case .plain(.text?): return "Text"; case .plain: return "Instance"; case .slot: return "Slot"; case .variant: return "Property 1"; case .from: return "" } } }
-  private final class Draft { var name = "", value: Scene.Value?, word = "Default" }
+  private final class Draft { var name = "", value: Scene.Value?, word = "Default", preferred: [Scene.Preferred] = [] }
 
   /// `n` is a main component or a set, or a layer in one that will follow the new property.
   func newProperty(_ kind: NewProperty, for n: Node, beside v: NSView) {
@@ -19,12 +19,16 @@ extension Editor {
       guard let self else { return [] }; let name = Field(numeric: false, help: "Name of the property"); name.value = d.name; name.typed = { d.name = $0 }; name.commit = { d.name = $0 }; name.entered = { [weak self] in self?.make(kind, n, d) }; first = name; var out: [NSView] = [Setting("Name", name, wide: 144)]
       if case .variant = kind { let w = Field(numeric: false, help: "Value of the variants there are"); w.value = d.word; w.typed = { d.word = $0 }; w.commit = { d.word = $0 }; out.append(Setting("Value", w, wide: 144)) }
       else if let x = d.value { out.append(Setting("Value", valueControl(x, help: "What instances show unless they say otherwise") { d.value = $0 }, wide: 144)) }
+      let offers: Bool; switch kind { case .slot: offers = true; case .from(let f): offers = f == .component || f == .slot; case .plain(.component?): offers = true; default: offers = false }
+      if offers { out += [SideLine(), PreferredList(self, start: d.preferred) { d.preferred = $0 }] }
       out.append(Button("Create property", .primary, help: "Create this property") { [weak self] in self?.window.makeFirstResponder(nil); self?.make(kind, n, d) }); return out }
     SideWindow.open(a, self); DispatchQueue.main.async { SideWindow.current?.makeKey(); first?.type() } }
   private func make(_ kind: NewProperty, _ n: Node, _ d: Draft) {
     let was = Editor.refusals
-    act { g in let s = g.scene; switch kind { case .plain: return (try s.addProperty(n, d.name, d.value).0, nil); case .slot: return (try s.addProperty(n, d.name, nil, slot: true).0, nil); case .variant: let one = n.p.type == "SYMBOL", st = try s.addAxis(n, d.name, value: d.word); return (st, one ? n.parent.map { [$0] } : nil)     // a component that became a set: that is what has the property
-      case .from(let f): return (try s.makeProperty(n, f, name: d.name, value: d.value), nil) } }
+    act { g in let s = g.scene
+      func liked(_ f: () throws -> GUID?) throws -> Step { try s.recorded { if let id = try f(), !d.preferred.isEmpty { _ = try s.setPreferred(n, id, d.preferred) } } }
+      switch kind { case .plain: return (try liked { try s.addProperty(n, d.name, d.value).1 }, nil); case .slot: return (try liked { try s.addProperty(n, d.name, nil, slot: true).1 }, nil); case .variant: let one = n.p.type == "SYMBOL", st = try s.addAxis(n, d.name, value: d.word); return (st, one ? n.parent.map { [$0] } : nil)     // a component that became a set: that is what has the property
+      case .from(let f): return (try liked { _ = try s.makeProperty(n, f, name: d.name, value: d.value); return s.mainProperties(n).last { $0.name == d.name }?.id }, nil) } }
     if Editor.refusals == was, SideWindow.current?.aside.key == "new property" { SideWindow.current?.close() } }
 
   /// The control for a value of one kind.
