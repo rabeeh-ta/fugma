@@ -20,19 +20,29 @@ extension Scene {
       if n.p.type == "SYMBOL" { return Refusal(message: "This is a component already") }
       if ["SECTION", "CANVAS"].contains(n.p.type ?? "") { return Refusal(message: "A section can't become a component") }
       if n.ancestor("SYMBOL") != nil { return Refusal(message: "This is inside a component. Move it out first") }
-      if holdsMain(n.index) { return Refusal(message: "There is a component inside this already") }
+      if (try? mainsIn(n.index).contains { kind($0) == "FRAME" }) == true { return Refusal(message: "There is a component set inside this. Move it out first") }
       if n.parent?.p.type == "BOOLEAN_OPERATION" { return .combined } }
     return nil
   }
   /// Turns a frame or a group into a component, where it is. Anything else gets a frame around it first.
+  /// Main components in it can't stay: "it will move the component outside and place an instance within it": https://forum.figma.com/suggest-a-feature-11/create-component-inside-another-component-14412
   public func makeComponent(_ nodes: [Node]) throws -> (Step, Node) {
     let l = tops(nodes); if let r = unfit(l) { throw r }; var made = l[0]
     let s = try recorded {
       if l.count > 1 || made.p.type != "FRAME" { let name = l.count == 1 ? made.p.name ?? "" : ""; made = try group(l, frame: true).1
         _ = try step { s in note(made, s); try patch(made.index, ["name": encoded(text: name.isEmpty ? freeComponentName() : name)]) } }
+      try sendOut(of: made)
       _ = try step { s in try promote(made, s) } }
     return (s, made)
   }
+  /// Every main component in here goes beside it, one below the other, and an instance takes its place.
+  private func sendOut(of made: Node) throws {
+    var l: [Node] = []; func go(_ n: Node) { for k in n.children { if k.p.type == "SYMBOL" { l.append(k) } else if k.p.type != "INSTANCE" { go(k) } } }; go(made)
+    guard !l.isEmpty, var outer = made.parent else { return }; while outer.arranges || outer.isGroup, let up = outer.parent { outer = up }; let x = made.pageFrame.maxX + 40; var y = made.pageFrame.minY
+    for m in l { guard let p = m.parent, let i = p.children.firstIndex(where: { $0 === m }) else { continue }; let fills = [m.fills(0), m.fills(1)], alone = m.p.absolute == true
+      let copy = try drop([m], into: p, at: i + 1, by: .zero, copy: true, free: alone).1
+      _ = try move([m], into: outer, at: outer.children.count); let f = m.pageFrame; _ = try settle([m], from: [f], to: [f.offsetBy(dx: x - f.minX, dy: y - f.minY)]); y += f.height + 40
+      if !alone, p.arranges { for d in 0...1 where fills[d] { _ = try change(copy.map { ($0, [.flow(.size(d, .fill))]) }) } } } }
   /// The record keeps its id, so links to the layer stay good.
   private func promote(_ n: Node, _ s: Step) throws {
     let type = try typeID("SYMBOL"), id = encoded(text: Self.name(fresh())); note(n, s); if let p = n.parent { note(list: p, s) }
