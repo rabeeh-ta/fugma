@@ -42,7 +42,8 @@ final class LayoutBench {
 /// figtool folder filltest : a layer in auto layout that is dragged to all the room there is fills the frame.
 func fillTest(_ dir: URL) throws -> Bool {
   let b = try LayoutBench(dir, "fill"), s = b.s; func check(_ w: String, _ q: Bool, _ more: @autoclosure () -> String = "") { b.check(w, q, more()) }
-  func near(_ a: [CGFloat?], _ c: [CGFloat?]) -> Bool { a.count == c.count && Swift.zip(a, c).allSatisfy { x, y in x == nil && y == nil || x != nil && y != nil && abs(x! - y!) < 0.01 } }
+  func same(_ x: CGFloat?, _ y: CGFloat?) -> Bool { guard let x, let y else { return x == nil && y == nil }; return abs(x - y) < 0.01 }
+  func near(_ a: [CGFloat?], _ c: [CGFloat?]) -> Bool { a.count == c.count && Swift.zip(a, c).allSatisfy { same($0.0, $0.1) } }
   /// Resized by hand to that room, and then filling it: nothing else moves, and it is one step.
   func pull(_ w: String, _ n: Node, _ d: Int, _ to: CGFloat) throws {
     let z = n.p.size!, size = d == 0 ? CGSize(width: to, height: z.height) : CGSize(width: z.width, height: to), fixed = try s.change([(n, [.resize(size)])]), a = places(b.p); check(w + ": by hand it is fixed", n.sizing(d) == .fixed && abs((d == 0 ? n.p.size!.width : n.p.size!.height) - to) < 0.01, "\(n.sizing(d)) \(n.p.size!)"); _ = s.revert(fixed, b.g.archive)
@@ -52,24 +53,24 @@ func fillTest(_ dir: URL) throws -> Bool {
 
   // A column of a set size: across all of the inside, down what the others leave
   let a = try b.box("A", 100, 40), c = try b.box("B", 80, 60, y: 50), d = try b.box("C", 60, 30, y: 120), col = try b.frame("Column", 300, 400, way: 2, [a, c, d])
-  check("the room in a column", near(s.full(a), [260, 360 - 20 - 90]), "\(s.full(a))"); check("where it is", s.roomBox(a) == CGRect(x: 20, y: 20, width: 260, height: 360))
+  check("the room in a column", near(s.full(a), [260, CGFloat(360 - 20 - 90)]), "\(s.full(a))"); check("where it is", s.roomBox(a) == CGRect(x: 20, y: 20, width: 260, height: 360))
   try pull("across a column", a, 0, 260); check("already filling", near([s.full(a)[0]], [260])); try pull("down a column", c, 1, 360 - 20 - 70); check("another fills already", s.full(a)[1] == nil && s.full(d)[1] == nil && near([s.full(c)[1]], [270]), "\(s.full(a)) \(s.full(c))")
   // The frame it fills gets another size
   try b.whole("the column gets wider") { try s.change([(col, [.resize(CGSize(width: 400, height: 500))])]) }; check("both follow", a.p.size == CGSize(width: 360, height: 40) && c.p.size == CGSize(width: 80, height: 370), "\(a.p.size!) \(c.p.size!)")
 
   // Automatic gap, alignment, hidden layers and layers placed by hand
   let e = try b.box("E", 50, 50), f = try b.box("F", 50, 50, x: 100), h = try b.box("H", 50, 50, x: 200), row = try b.frame("Row", 400, 120, x: 600, way: 1, gap: 12, pad: 10, [e, f, h]); try b.set(row, .align(main: 1, cross: 1))
-  _ = try s.change([(h, [.visible(false)])]); check("a hidden layer takes no room", near(s.full(e), [380 - 50 - 12, 100]), "\(s.full(e))"); check("and has none", s.full(h) == [nil, nil]); _ = try s.change([(h, [.visible(true)])])
-  try b.set(h, .absolute(true)); check("nor does one placed by hand", near(s.full(e), [380 - 50 - 12, 100]) && s.full(h) == [nil, nil]); try b.set(h, .absolute(false)); try b.set(row, .between(true)); check("with an automatic gap", near(s.full(e), [280, 100]), "\(s.full(e))"); try pull("along a spread row", e, 0, 280); try b.set(e, .size(0, .fixed)); _ = try s.change([(e, [.resize(CGSize(width: 50, height: 50))])])
+  _ = try s.change([(h, [.visible(false)])]); check("a hidden layer takes no room", near(s.full(e), [CGFloat(380 - 50 - 12), 100]), "\(s.full(e))"); check("and has none", s.full(h) == [nil, nil]); _ = try s.change([(h, [.visible(true)])])
+  try b.set(h, .absolute(true)); check("nor does one placed by hand", near(s.full(e), [CGFloat(380 - 50 - 12), 100]) && s.full(h) == [nil, nil]); try b.set(h, .absolute(false)); try b.set(row, .between(true)); check("with an automatic gap", near(s.full(e), [280, 100]), "\(s.full(e))"); try pull("along a spread row", e, 0, 280); try b.set(e, .size(0, .fixed)); _ = try s.change([(e, [.resize(CGSize(width: 50, height: 50))])])
   // Limits
-  try b.set(row, .between(false)); try b.set(e, .limits(0, least: nil, most: 90)); check("a largest size stops it before", s.full(e)[0] == nil && s.full(e)[1] == 100, "\(s.full(e))"); try b.set(e, .limits(0, least: nil, most: 500)); check("a larger one doesn't", near([s.full(e)[0]], [380 - 100 - 24]))
+  try b.set(row, .between(false)); try b.set(e, .limits(0, least: nil, most: 90)); check("a largest size stops it before", s.full(e)[0] == nil && s.full(e)[1] == 100, "\(s.full(e))"); try b.set(e, .limits(0, least: nil, most: 500)); check("a larger one doesn't", near([s.full(e)[0]], [CGFloat(380 - 100 - 24)]))
   try b.set(e, .limits(1, least: 200, most: nil)); check("nor does it count when the layer is larger than the room", s.full(e)[1] == nil); try b.set(e, .limits(1, least: 0, most: nil), .limits(0, least: nil, most: 0)); _ = try s.change([(e, [.resize(CGSize(width: 50, height: 50))])])
   // Frames that are as large as their layers, and lines that wrap
   try b.set(row, .size(1, .hug)); check("no room across a hugging frame", s.full(e)[1] == nil && s.full(e)[0] != nil, "\(s.full(e))"); try b.set(row, .size(0, .hug)); check("none at all", s.full(e) == [nil, nil]); try b.set(row, .size(0, .fixed), .wrap(true)); check("none in lines that wrap", s.full(e) == [nil, nil]); try b.set(row, .wrap(false))
 
   // A frame with auto layout in another, a text, a layer in proportion
   let k = try b.box("K", 30, 30), chip = try b.frame("Chip", 60, 50, x: 0, y: 700, way: 1, pad: 10, [k]); try b.set(chip, .size(0, .hug), .size(1, .hug)); let side = try b.box("Side", 40, 40, y: 800), card = try b.frame("Card", 200, 300, y: 700, way: 2, pad: 16, [chip, side])
-  check("a hugging frame can fill too", near(s.full(chip), [168, 268 - 50]), "\(s.full(chip))"); try pull("a frame in a frame", chip, 0, 168); check("the other way it still hugs", chip.sizing(1) == .hug && chip.p.size?.height == 50); try b.set(card, .size(1, .hug)); check("only across now", near(s.full(chip), [168, nil]), "\(s.full(chip))")
+  check("a hugging frame can fill too", near(s.full(chip), [168, CGFloat(268 - 50)]), "\(s.full(chip))"); try pull("a frame in a frame", chip, 0, 168); check("the other way it still hugs", chip.sizing(1) == .hug && chip.p.size?.height == 50); try b.set(card, .size(1, .hug)); check("only across now", near(s.full(chip), [168, nil]), "\(s.full(chip))")
   _ = try s.change([(side, [.look(.locked(true))])]); try pull("in proportion", side, 0, 168); check("the height goes along", abs((side.p.size?.height ?? 0) - 168) < 0.01, "\(side.p.size!)")
 
   // In a grid the room is the cell

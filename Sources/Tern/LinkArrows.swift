@@ -183,7 +183,10 @@ final class LinkArrows: NSView {
 }
 extension LinkArrows.Arrow {
   /// The points along the curve.
-  var points: [CGPoint] { (0...32).map { let s = CGFloat($0) / 32, u = 1 - s; return CGPoint(x: u * u * u * a.x + 3 * u * u * s * b.x + 3 * u * s * s * c.x + s * s * s * d.x, y: u * u * u * a.y + 3 * u * u * s * b.y + 3 * u * s * s * c.y + s * s * s * d.y) } }
+  var points: [CGPoint] { (0...32).map { (i: Int) -> CGPoint in
+    let s = CGFloat(i) / 32, u = 1 - s, k0: CGFloat = u * u * u, k1: CGFloat = 3 * u * u * s, k2: CGFloat = 3 * u * s * s, k3: CGFloat = s * s * s
+    let x0: CGFloat = k0 * a.x + k1 * b.x, x1: CGFloat = k2 * c.x + k3 * d.x, y0: CGFloat = k0 * a.y + k1 * b.y, y1: CGFloat = k2 * c.y + k3 * d.y
+    return CGPoint(x: x0 + x1, y: y0 + y1) } }
   /// Whether any of it lies in a box.
   func meets(_ r: CGRect) -> Bool {
     guard to != nil else { return r.insetBy(dx: -8, dy: -8).contains(a) }; let l = points

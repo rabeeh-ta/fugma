@@ -24,7 +24,10 @@ final class PartsKit {
   func whole(_ w: String, _ f: () throws -> Step) throws {
     let was = now, st = try f(), new = now, wrote = try PartsKit.text(s.page(0), s); check(w + ": changes something", new != was); check(w + ": as written", wrote == new, "\n" + PartsKit.apart(wrote, new))
     let back = s.revert(st, g.archive), old = now; check(w + ": one undo", old == was, "\n" + PartsKit.apart(old, was)); _ = s.revert(back, g.archive); check(w + ": done again", now == new, "\n" + PartsKit.apart(now, new)) }
-  static func apart(_ a: String, _ b: String) -> String { let x = a.split(separator: "\n"), y = b.split(separator: "\n"); return (0..<max(x.count, y.count)).filter { !($0 < x.count && $0 < y.count && x[$0] == y[$0]) }.prefix(4).map { "  - \($0 < x.count ? String(x[$0]) : "nothing")\n  + \($0 < y.count ? String(y[$0]) : "nothing")" }.joined(separator: "\n") }
+  static func apart(_ a: String, _ b: String) -> String { let x = a.split(separator: "\n"), y = b.split(separator: "\n"); 
+    func line(_ l: [Substring], _ i: Int) -> String? { i < l.count ? String(l[i]) : nil }
+    let off = (0..<max(x.count, y.count)).filter { i in guard let p = line(x, i), let q = line(y, i) else { return true }; return p != q }
+    return off.prefix(4).map { i -> String in "  - \(line(x, i) ?? "nothing")\n  + \(line(y, i) ?? "nothing")" }.joined(separator: "\n") }
   func make(_ t: String, _ name: String, _ r: (Int, Int, Int, Int), in q: Node? = nil) throws -> Node { var n: Node!; _ = try s.recorded { n = try s.create(t, name: name, in: q ?? p, frame: CGRect(x: r.0, y: r.1, width: r.2, height: r.3)) }; return n }
   func words(_ t: String, _ name: String, in q: Node, at c: CGPoint = CGPoint(x: 8, y: 8), size: CGFloat = 14) throws -> Node { var m = TextModel(); m.base.size = size; m.autoSize = 1; m.replace(0..<0, with: t, style: 0); var n: Node!; _ = try s.recorded { n = try s.createText(m, in: q, at: c); _ = try s.change([(n, [.rename(name)])]) }; return n }
   func say(_ t: String, _ n: Node) throws -> Step { try s.changeText(n) { var m = try $0.textModel(n); m.replace(0..<m.chars.count, with: t, style: 0); try $0.write(n, m) } }

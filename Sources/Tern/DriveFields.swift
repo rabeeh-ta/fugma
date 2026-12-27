@@ -24,7 +24,8 @@ extension Driver {
       for h in names {
         let was = look(h); guard let f = shownFields.first(where: { $0.toolTip == h }) else { log += "FAIL \(h): the field is gone\n"; bad += 1; continue }
         let r = f.range, t = FieldSum.about(sum, mixed: true, share: f.numeric && f.suffix != "%") ?? sum, before = editor.revision; f.enter(sum); settlePanel(); let now = look(h), want = was.map { $0.map { min(max(FieldSum.evaluate(t, x: $0) ?? $0, r.lowerBound), r.upperBound) } }
-        let good = Swift.zip(now, want).allSatisfy { a, b in b == nil || a != nil && abs(a! - b!) < 0.51 } && now.contains { $0 != nil }     // nil is Auto, which has no number to compare
+        func near(_ a: Double?, _ b: Double?) -> Bool { guard let b else { return true }; guard let a else { return false }; return abs(a - b) < 0.51 }
+        let every = Swift.zip(now, want).allSatisfy { near($0.0, $0.1) }, good = every && now.contains { $0 != nil }     // nil is Auto, which has no number to compare
         log += "\(good ? "   ok" : "FAIL") \(h): \(was.map { $0.map(Field.text) ?? "-" }) \(sum) \(now.map { $0.map(Field.text) ?? "-" })\n"; if !good { bad += 1 }
         if editor.revision != before { editor.undo.undo() }; settlePanel() }
       log += "mixed \(sum): \(names.count) fields, \(bad) failed\n"; return 0.5

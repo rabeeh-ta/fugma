@@ -21,7 +21,12 @@ extension Driver {
       if q.count > 1, let d = c as? Dropdown { say("list: " + d.items.joined(separator: " | ") + ", now \(d.items.indices.contains(d.index) ? d.items[d.index] : "none")"); if let i = d.items.firstIndex(of: q[1]) { d.index = i; d.pick(i) } } else { _ = c.accessibilityPerformPress() }
     case "prefer": Prefs.profile = p; Desk.editors.forEach { $0.lookAtProfile() }
     default:
-      let g = e.engine; say("file \(g?.sync { g!.scene.ownProfile?.title ?? "says nothing" } ?? "none"), window \(e.profile.title), new files \(ColorProfile.preferred.title), fills " + (e.canvas.page?.children.prefix(8).compactMap { $0.p.fills?.first.map { ColourCode.hex($0.color) } }.joined(separator: " ") ?? "") + ", tiles " + Set((e.canvas.keep()?.tiles.values).map { $0.compactMap { ($0 as? IOSurface).map { TileSurface.profile($0).title } } } ?? []).sorted().joined(separator: " and ") + ", undo \(e.undo.undoActionName), exports \(e.canvas.selected.map { n in g?.sync { g!.scene.exports(n).map { "\($0.format.rawValue) \($0.profile)" } } ?? [] } ?? [])") }
+      let g = e.engine, own: String = g?.sync { g!.scene.ownProfile?.title ?? "says nothing" } ?? "none"
+      let fills: [String] = e.canvas.page?.children.prefix(8).compactMap { $0.p.fills?.first.map { ColourCode.hex($0.color) } } ?? []
+      let tiles: [String] = (e.canvas.keep()?.tiles.values).map { $0.compactMap { ($0 as? IOSurface).map { TileSurface.profile($0).title } } } ?? []
+      let exports: [String] = e.canvas.selected.map { n in g?.sync { g!.scene.exports(n).map { "\($0.format.rawValue) \($0.profile)" } } ?? [] } ?? []
+      var s = "file \(own), window \(e.profile.title), new files \(ColorProfile.preferred.title), fills " + fills.joined(separator: " ")
+      s += ", tiles " + Set(tiles).sorted().joined(separator: " and "); s += ", undo \(e.undo.undoActionName), exports \(exports)"; say(s) }
     return 0.4 }
   private var sheet: ProfileSheet? { func find(_ v: NSView) -> ProfileSheet? { (v as? ProfileSheet) ?? v.subviews.lazy.compactMap(find).first }; return Popup.current?.contentView.flatMap(find) }
 }

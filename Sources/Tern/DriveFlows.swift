@@ -13,8 +13,12 @@ extension Driver {
     let a = n.p.flow, w = [Sizing.fixed: "fixed", .hug: "hug", .fill: "fill"], z = n.p.size ?? .zero
     func t(_ v: CGFloat) -> String { Field.text(Double(v)) }
     let l = (0...1).map { d in let l = n.limits(d); return "\(l.least.map(t) ?? "-")…\(l.most.map(t) ?? "-")" }
-    return "\(n.p.name ?? "?"): " + ["free", "across", "down", "grid"][min(n.p.stack ?? 0, 3)] + (a?.wrap == true ? " wrapped" : "") + " gap \(n.spreads ? "Auto" : n.isGrid ? "\(t(n.gridGaps.column)) \(t(n.gridGaps.row))" : t(n.p.gap ?? 0))" + (a?.wrap == true ? " lines \(a?.spread == 1 ? "Auto" : t(n.rowGap))" : "")
-      + " pads \(n.pads.map(t).joined(separator: " ")) at \(a?.alignMain ?? 0),\(a?.alignCross ?? 0) size \(t(z.width))×\(t(z.height)) \(w[n.sizing(0)]!) \(w[n.sizing(1)]!) limits \(l[0]) \(l[1]) line \(a?.borders == true) order \(a?.reversed == true) place \(t(n.framed.tx)),\(t(n.framed.ty)) alone \(n.p.absolute == true)" }
+    let way = ["free", "across", "down", "grid"][min(n.p.stack ?? 0, 3)], wraps = a?.wrap == true
+    let gap = n.spreads ? "Auto" : n.isGrid ? "\(t(n.gridGaps.column)) \(t(n.gridGaps.row))" : t(n.p.gap ?? 0), lines = a?.spread == 1 ? "Auto" : t(n.rowGap)
+    var s = "\(n.p.name ?? "?"): \(way)"; if wraps { s += " wrapped" }; s += " gap \(gap)"; if wraps { s += " lines \(lines)" }
+    s += " pads \(n.pads.map(t).joined(separator: " ")) at \(a?.alignMain ?? 0),\(a?.alignCross ?? 0)"
+    s += " size \(t(z.width))×\(t(z.height)) \(w[n.sizing(0)]!) \(w[n.sizing(1)]!) limits \(l[0]) \(l[1])"
+    s += " line \(a?.borders == true) order \(a?.reversed == true) place \(t(n.framed.tx)),\(t(n.framed.ty)) alone \(n.p.absolute == true)"; return s }
   /// True when the line was one of these.
   func flowsLine(_ w: [String], _ line: String) -> Bool {
     // clickon cmd shift : Horizontal padding     the keys and the colon may be left out
@@ -36,7 +40,10 @@ extension Driver {
     case "padcell":     // padcell 2 0 : the place at the right in the first row
       // A hidden window gives the pad no presses of its own, so its cell is pressed.
       if let p = panel.first(where: { $0 is AlignPad }), w.count > 2, let l = p.accessibilityChildren(), let c = l[Int(w[2])! * 3 + Int(w[1])!] as? Part { _ = c.accessibilityPerformPress() } else { log += "NO PAD\n" }
-    case "openlist": log += "   list: " + (Popup.current?.contentView.map { v in all(v).compactMap { $0 as? MenuRows }.flatMap(\.entries).map { $0.kind == .separator ? "|" : ($0.checked ? "✓" : "") + $0.title + ($0.enabled ? "" : " (off)") }.joined(separator: ", ") } ?? "none") + "\n"
+    case "openlist": 
+      func said(_ m: MenuEntry) -> String { if m.kind == .separator { return "|" }; let tick = m.checked ? "✓" : "", off = m.enabled ? "" : " (off)"; return tick + m.title + off }
+      var words = "none"; if let v = Popup.current?.contentView { let rows: [MenuRows] = all(v).compactMap { $0 as? MenuRows }; words = rows.flatMap(\.entries).map(said).joined(separator: ", ") }
+      log += "   list: \(words)\n"
     case "flowmake":    // flowmake Row 1 12 8,8,8,8 0 0 [auto|wrap|instance] : a frame of three boxes at a place, 0 free, 1 across, 2 down, 3 grid, with a gap and padding (left, top, right, bottom)
       guard w.count > 6, let page = editor.canvas.page, let way = Int(w[2]), let x = Double(w[5]), let y = Double(w[6]) else { log += "NOT FOUND\n"; break }; let pads = w[4].split(separator: ",").map { CGFloat(Double($0) ?? 0) }
       editor.act { g in let s = g.scene; return (try s.recorded { let f = try s.create("FRAME", name: w[1], in: page, frame: CGRect(x: x, y: y, width: 200, height: 100))

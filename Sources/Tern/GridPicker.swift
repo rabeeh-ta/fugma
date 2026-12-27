@@ -54,7 +54,10 @@ final class GridCells: Control {
     case 123: at = (max(now.columns - 1, 1), now.rows); case 124: at = (min(now.columns + 1, Self.across), now.rows); case 126: at = (now.columns, max(now.rows - 1, 1)); case 125: at = (now.columns, min(now.rows + 1, Self.down))
     case 36, 49, 76: if let k = at { take(k.columns, k.rows) }
     default: super.keyDown(with: e) } }
-  override func accessibilityChildren() -> [Any]? { kept((0..<Self.down).flatMap { y in (0..<Self.across).map { x in Part(self, .button, "\(x + 1) by \(y + 1)", value: x + 1 == columns && y + 1 == rows ? 1 : 0, on: isEnabled, { NSRect(x: Self.edge + CGFloat(x) * Self.step, y: Self.edge + CGFloat(y) * Self.step, width: 16, height: 16) }) { [weak self] in self?.take(x + 1, y + 1) } } }) }
+  override func accessibilityChildren() -> [Any]? { kept((0..<Self.down).flatMap { y in (0..<Self.across).map { x in part(x, y) } }) }
+  private func part(_ x: Int, _ y: Int) -> Part {
+    let on = x + 1 == columns && y + 1 == rows
+    return Part(self, .button, "\(x + 1) by \(y + 1)", value: on ? 1 : 0, on: isEnabled, { NSRect(x: Self.edge + CGFloat(x) * Self.step, y: Self.edge + CGFloat(y) * Self.step, width: 16, height: 16) }) { [weak self] in self?.take(x + 1, y + 1) } }
 }
 
 /// The window behind that button: cells to choose from, and a field for each number.

@@ -80,7 +80,11 @@ private final class ZoomSheet: NSView {
     let icons = MenuEntry("Automatically detect icons", checked: Prefs.icons) { [weak e] in Popup.current?.close(); e?.flipIcons() }
     var dots = MenuEntry("Pixel preview"); dots.more = [("1x", 1), ("2x", 2), ("Disabled", 0)].map { (t: String, n: Int) in MenuEntry(t, checked: e.canvas.dots == n) { [weak e] in Popup.current?.close(); e?.helpers.pixels(n) } }
     var wires = MenuEntry("Outlines"); wires.more = [("Show outlines", Helpers.outlineKeys, e.canvas.wires, { [weak e] in e?.helpers.outlines() }), ("Include hidden layers", "", Prefs.wiresHidden, { [weak e] in e?.helpers.flipWiresHidden() }), ("Include object bounds", "", Prefs.wiresBoxes, { [weak e] in e?.helpers.flipWiresBoxes() })].map { (t: String, k: String, on: Bool, run: @escaping () -> Void) in MenuEntry(t, shortcut: k, checked: on) { Popup.current?.close(); run() } }
-    list.entries = rows.map { t, k, run in MenuEntry(t, shortcut: k) { Popup.current?.close(); run() } } + [.separator] + view.map { t, k, on, run in MenuEntry(t, shortcut: k, checked: on) { Popup.current?.close(); run() } } + [dots, wires] + (e.handover.inspecting ? [notes, icons] : []) + [.separator, MenuEntry("Hide panels", shortcut: "⌘\\") { [weak e] in Popup.current?.close(); e?.browser.togglePanels() }]; put(list, list.total); setFrameSize(NSSize(width: 208, height: y + 4)) }
+    // In steps: in one sum it is too much for the older Swift.
+    var entries: [MenuEntry] = rows.map { t, k, run in MenuEntry(t, shortcut: k) { Popup.current?.close(); run() } }; entries.append(.separator)
+    entries += view.map { t, k, on, run in MenuEntry(t, shortcut: k, checked: on) { Popup.current?.close(); run() } }; entries += [dots, wires]; if e.handover.inspecting { entries += [notes, icons] }
+    entries.append(.separator); entries.append(MenuEntry("Hide panels", shortcut: "⌘\\") { [weak e] in Popup.current?.close(); e?.browser.togglePanels() })
+    list.entries = entries; put(list, list.total); setFrameSize(NSSize(width: 208, height: y + 4)) }
   required init?(coder: NSCoder) { nil }
 }
 
