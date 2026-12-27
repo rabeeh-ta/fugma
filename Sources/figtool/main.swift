@@ -196,6 +196,11 @@ if a.count > 2, a[2] == "partsprops" { exit(try partsProps(URL(fileURLWithPath: 
 if a.count > 2, a[2] == "partsvars" { exit(try partsVars(URL(fileURLWithPath: a[1]), Array(a.dropFirst(3))) ? 0 : 1) }
 if a.count > 2, a[2] == "partsmany" { exit(try partsMany(URL(fileURLWithPath: a[1]), Array(a.dropFirst(3))) ? 0 : 1) }
 // figtool file fontnames : families and styles as the file writes them, with how many texts use each. Nothing else of the design.
+// figtool file partkeys : how many components and sets carry which marks of a library, by whether a page of the file shows them. Only numbers.
+if a.count > 2, a[2] == "partkeys" { let g = try Engine(URL(fileURLWithPath: a[1])), s = g.scene, shown = Set(s.pages); var n: [String: Int] = [:]
+  for i in 0..<s.total() where !s.isGone(i) && ["SYMBOL", "FRAME"].contains(s.kind(i)) { let f = (try? s.fields(i, ["componentKey", "key", "publishID", "publishFile", "sharedSymbolReference", "isStateGroup"])) ?? [:]; guard s.kind(i) == "SYMBOL" || f["isStateGroup"] != nil else { continue }
+    var k = i, d = 0; while let q = s.parent(k), d < 200 { k = q; d += 1 }; n["\(s.kind(i)) \(shown.contains(k) ? "on a page" : "elsewhere"): \(f.keys.filter { $0 != "isStateGroup" }.sorted().joined(separator: " "))", default: 0] += 1 }
+  for (k, v) in n.sorted(by: { $0.value > $1.value }) { print(v, k) }; exit(0) }
 // figtool file ids : how many numbers its ids start with, and how long finding them takes.
 if a.count > 2, a[2] == "ids" { let g = try Engine(URL(fileURLWithPath: a[1])), t = Date(), l = g.scene.idNumbers(); print("\(l.count) numbers in \(Int(Date().timeIntervalSince(t) * 1000)) ms, up to \(l.max() ?? 0), layers up to \((0..<g.scene.total()).map { g.scene.guid(of: $0) >> 32 }.max() ?? 0)"); exit(0) }
 if a.count > 2, a[2] == "fontnames" { let g = try Engine(URL(fileURLWithPath: a[1])), s = g.scene; var n: [String: Int] = [:]; for i in 0..<s.total() where s.kind(i) == "TEXT" && !s.isGone(i) { if let f = s.fontNames(i) { n[f, default: 0] += 1 } }; for (k, v) in n.sorted(by: { ($1.value, $0.key) < ($0.value, $1.key) }).prefix(60) { print(v, k) }; g.stop(); exit(0) }
