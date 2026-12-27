@@ -27,4 +27,7 @@ func idsTest(_ dir: URL) throws -> Bool {
   let last = try e.scene.addProperty(card(q), "Not saved", .bool(false)).1; _ = try kept!.save(e.scene.doc.changes, images: [:]); kept = nil; e.stop()
   let z = try Archive(third.resolvingSymlinksInPath()), r = try Scene(FigDocument(canvas: z.view("canvas.fig")!)); if let w = SavedWork.find(third.resolvingSymlinksInPath(), z).first { try r.restore(w, z); let p = try r.page(0), more = try r.addProperty(card(p), "After", .bool(true)).1
     b.check("after coming back", more != last && Set(r.mainProperties(card(p)).map(\.id)).count == r.mainProperties(card(p)).count, "\(last) \(more)"); withExtendedLifetime(p) {} } else { b.check("unsaved work found", false) }
+  // Asked again, by several scenes, and before it was looked for
+  let g2 = try Engine(third), twin = Engine(beside: g2); let l1 = g2.scene.idNumbers(), l2 = twin.scene.idNumbers(), l3 = g2.scene.idNumbers(); b.check("the same each time", l1 == l2 && l2 == l3 && l1.count > 1, "\(l1.count)")
+  let t1 = try twin.scene.create("FRAME", name: "T", in: twin.scene.page(0), frame: CGRect(x: 0, y: 900, width: 10, height: 10)), t2 = try g2.scene.create("FRAME", name: "T", in: g2.scene.page(0), frame: CGRect(x: 0, y: 900, width: 10, height: 10)); b.check("both can make layers", t1.p.name == "T" && t2.p.name == "T"); twin.stop(); g2.stop()
   _ = table; return b.end("idstest") }

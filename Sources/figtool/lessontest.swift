@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import ImageIO
 import FigCodec
 
 /// figtool folder lessontest : what Figma's beginner course says happens, step by step (help pages 30974070391191 to 31010011820311).
@@ -48,6 +49,18 @@ func lessonTest(_ dir: URL) throws -> Bool {
   _ = try s.change([(hold, [.flow(.direction(1))])]); _ = try s.change([(other.children[0], [.flow(.direction(1))])]); b.check("sideways as well", Solver.off(slot()!) == nil && slot()!.p.size!.width > 300, "\(slot()!.p.size!)"); let across = slot()!.p.size!.width
   let home2 = try s.swap(use, to: list2.index); b.check("and back", abs(slot()!.p.size!.width - across) < 0.5 && Solver.off(slot()!) == nil, "\(slot()!.p.size!) \(across)"); _ = s.revert(home2, b.g.archive)
   try b.again { s, q in let l = q.children.filter { $0.p.type == "INSTANCE" && $0.pageFrame.minX > 4500 }.flatMap(s.slots(of:)); b.check("and in the file", l.count == 1 && abs(l[0].p.size!.width - across) < 0.5, "\(l.map { $0.p.size! })") }; _ = turned
+  // A variant copied with Option: another variant in its own set, an instance anywhere else
+  let wide = try s.makeComponent([b.box("Holder of parts", 200, 200, x: 5400, y: 0, "FRAME")]).1, mid = CGPoint(x: wide.pageFrame.midX, y: wide.pageFrame.midY), one1 = more.1, beside = home.children.first { $0 !== one1 }!
+  b.check("a variant's copy goes into another component", s.destination(mid, [one1], in: p, copy: true)?.into === wide); b.check("the variant itself doesn't", s.destination(mid, [one1], in: p)?.into !== wide); b.check("over its sister it stays in the set", s.destination(CGPoint(x: beside.pageFrame.midX, y: beside.pageFrame.midY), [one1], in: p, copy: true)?.into !== beside)
+  let (_, landed) = try s.drop([one1], into: wide, at: 0, by: CGPoint(x: mid.x - one1.pageFrame.midX, y: mid.y - one1.pageFrame.midY), copy: true); b.check("and is an instance there", landed.count == 1 && landed[0].p.type == "INSTANCE" && landed[0].parent === wide && home.children.count == 2, "\(landed.map { $0.p.type ?? "" }) \(home.children.count)")
+  // A picture pasted on shapes, also on ones whose fill can't be seen, and on one in an instance (31010075634967)
+  let dots = CGContext(data: nil, width: 8, height: 6, bitsPerComponent: 8, bytesPerRow: 32, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!; dots.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1)); dots.fill(CGRect(x: 0, y: 0, width: 8, height: 6))
+  let png = NSMutableData(), to = CGImageDestinationCreateWithData(png, "public.png" as CFString, 1, nil)!; CGImageDestinationAddImage(to, dots.makeImage()!, nil); CGImageDestinationFinalize(to); let photo = try Photo(png as Data, name: "Dots")
+  func whole(_ n: Node) -> Bool { let f = n.p.fills ?? []; return f.count == 1 && f[0].type == 5 && f[0].visible && f[0].opacity == 1 }
+  let faint = try b.box("Faint", 40, 30, x: 5800, y: 0), hidden = try b.box("Hidden", 40, 30, x: 5850, y: 0); _ = try s.change([(faint, [.paint(.fills, .opacity(0, 0.2)), .paint(.fills, .add)]), (hidden, [.paint(.fills, .visible(0, false))])])
+  let put2 = try s.fill([faint, hidden], only: photo, b.g.archive); b.check("the picture is seen", whole(faint) && whole(hidden), "\(faint.p.fills ?? [])"); _ = s.revert(put2, b.g.archive); b.check("and gone again", faint.p.fills?.count == 2 && hidden.p.fills?.first?.visible == false)
+  let frame3 = try b.box("Card with a place", 100, 80, x: 5900, y: 0, "FRAME"), place = try b.box("Place", 60, 40); _ = try s.move([place], into: frame3, at: 0); let card3 = try s.makeComponent([frame3]).1, inst = try s.placeCopy(of: card3.index, in: p, at: CGPoint(x: 6200, y: 100)).1
+  _ = try s.fill([inst.children[0]], only: photo, b.g.archive); b.check("in an instance", whole(inst.children[0]) && card3.children[0].p.fills?.first?.type == 0, "\(inst.children[0].p.fills ?? [])"); try b.again { _, q in let l = q.children.filter { $0.p.type == "INSTANCE" && $0.p.name == "Card with a place" }; b.check("in the file as well", l.count == 1 && whole(l[0].children[0])) }
   // The names Figma writes
   if Fonts.has("Inter", "Semi Bold") { let l = Fonts.styles("Inter").map(\.name); b.check("Inter says Semi Bold", l.contains("Semi Bold") && !l.contains("SemiBold"), "\(l)"); b.check("found by either name", Fonts.has("Inter", "SemiBold") && Fonts.nearest("Inter", to: "SemiBold", of: "Poppins") == "Semi Bold") }
   if Fonts.has("Poppins", "SemiBold") { b.check("Poppins says SemiBold", Fonts.styles("Poppins").map(\.name).contains("SemiBold")) }

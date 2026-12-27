@@ -206,11 +206,13 @@ final class Arranger {
     if case .turn = job { turnDone(); return }
     if case .pivot = job { pivot.drop(); return }
     if case .lean(_, let s) = job { lift.land(); staying = e.modifierFlags.contains(.command); onLean(s, leaning, true); return }
+    // Where a copy may land is not where the layer itself may: when ⌥ changed since the pointer last moved, the place is looked for once more.
+    let asCopy = copies(e); if case .move = job, asCopy != vettedCopies, let last { dragged(last, asCopy ? e.modifierFlags.union(.option) : e.modifierFlags.subtracting(.option)) }
     guard let g = canvas.ghost else { return }; canvas.ghost = nil; lift.land()
-    if case .move = job, let d = drop { drop = nil; onDrop(d, copies(e)); return }
+    if case .move = job, let d = drop { drop = nil; onDrop(d, asCopy); return }
     // Let go outside any place it could go: it stays where it was.
     if case .move = job, moved.contains(where: { canvas.engine?.scene.seated($0) == true }) { return }
-    if case .move = job { let dx = g.minX - base.minX, dy = g.minY - base.minY; if dx != 0 || dy != 0 { onMove(dx, dy, copies(e)) } }
+    if case .move = job { let dx = g.minX - base.minX, dy = g.minY - base.minY; if dx != 0 || dy != 0 { onMove(dx, dy, asCopy) } }
     if case .resize = job, g != base { staying = e.modifierFlags.contains(.command); scaling ? onScale(base, g) : onResize(base, g); staying = false } else if case .resize = job { onStopTry() }
   }
   /// The layers go along with the box while it is dragged. What was tried last, and the size of the only layer before.

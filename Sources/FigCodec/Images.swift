@@ -126,7 +126,7 @@ extension Scene {
   /// Gives layers a picture instead of all the fills they have.
   public func fill(_ l: [Node], only p: Photo, _ a: Archive) throws -> Step {
     try recorded(a) { addImage("images/" + p.hash, p.data, recorder!, a)
-      _ = try change(l.map { n in (n, (0..<max((n.p.fills ?? []).count, 1)).dropFirst().reversed().map { .paint(.fills, .remove($0)) } + [.look(.picture(.fills, 0, .use(p)))]) }) } }
+      _ = try change(l.map { n in (n, (n.p.fills ?? []).indices.reversed().map { .paint(.fills, .remove($0)) } + [.look(.picture(.fills, 0, .use(p)))])     // not in place of a fill that is hidden or see-through }) } }
   /// Places pictures side by side at their own size, the first with its middle at `at` on the page.
   /// Puts pictures in the place of layers, in the same order and in one step. Each has the name of its layer.
   public func rasterize(_ l: [(node: Node, photo: Photo, frame: CGRect)], _ a: Archive) throws -> (Step, [Node]) {

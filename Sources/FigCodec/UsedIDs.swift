@@ -3,14 +3,12 @@ import Foundation
 /// The first halves of all ids in a file, also of what is no layer: properties of components, tracks of grids, guides, links, modes and categories of notes have ids of their own.
 /// New ids take a number that none of them has. Counting only layers gave a property the id of another one, in a file that was saved and opened again.
 final class UsedIDs: @unchecked Sendable {
-  private let work: DispatchWorkItem, box: Box, lock = NSLock(); private var begun = false
-  private final class Box: @unchecked Sendable { var found = Set<Int>() }
-  init(_ message: Data, _ nodes: Spans, _ plan: Plan, _ def: Int) {
-    let b = Box(); box = b; work = DispatchWorkItem { b.found = Self.look(message, nodes, plan, def) } }
-  private func begin() -> Bool { lock.lock(); defer { lock.unlock() }; if begun { return false }; begun = true; return true }
+  private let message: Data, nodes: Spans, plan: Plan, def: Int, lock = NSLock(); private var found: Set<Int>?
+  init(_ message: Data, _ nodes: Spans, _ plan: Plan, _ def: Int) { self.message = message; self.nodes = nodes; self.plan = plan; self.def = def }
   /// Looks beforehand, so that nobody waits for it later.
-  func start() { if begin() { DispatchQueue.global(qos: .utility).async(execute: work) } }
-  var all: Set<Int> { if begin() { work.perform() } else { work.wait() }; return box.found }
+  func start() { DispatchQueue.global(qos: .utility).async { _ = self.all } }
+  /// Whoever comes while it looks waits for the rest of it. Several scenes can share one of these.
+  var all: Set<Int> { lock.lock(); defer { lock.unlock() }; if let found { return found }; let l = Self.look(message, nodes, plan, def); found = l; return l }
 
   private static func look(_ message: Data, _ nodes: Spans, _ plan: Plan, _ def: Int) -> Set<Int> {
     let parts = nodes.count < 2_000 ? 1 : 32, lock = NSLock(); var out = Set<Int>()
