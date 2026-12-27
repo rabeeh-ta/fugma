@@ -57,7 +57,7 @@ func canvasTest(_ dir: URL, big: URL? = nil) throws {
   try did("three layers", s.recorded { turned = try s.create("FRAME", name: s.numbered("Frame", near: p), in: p, frame: r(100, 100, 400, 300))
     for x in [0, 60, 130] as [CGFloat] { made.append(try s.create("ROUNDED_RECTANGLE", name: s.numbered("Rectangle", near: turned), in: turned, frame: r(x, 10, 40, 40))) } })
   check("numbered", made.map { $0.p.name } == ["Rectangle 1", "Rectangle 2", "Rectangle 3"] && turned.p.name == "Frame 1")
-  let two = try s.duplicate([made[0]], by: CGPoint(x: 0, y: 140)); try did("a copy", two.0); check("a copy counts on", two.1.first?.p.name == "Rectangle 4" && s.numbered("Rectangle", near: p) == "Rectangle 5", "\(two.1.first?.p.name ?? "") \(s.numbered("Rectangle", near: p))")
+  let two = try s.duplicate([made[0]], by: CGPoint(x: 0, y: 140)); try did("a copy", two.0); check("a copy counts on", two.1.first?.p.name == "Rectangle 4" && s.numbered("Rectangle", near: p) == "Rectangle 5")
   try did("a renamed one", s.change([(made[2], [.rename("Rectangle 41")])])); check("the number goes on from the highest", s.numbered("Rectangle", near: p) == "Rectangle 42")
   // A turned parent: distances stay those of the page.
   try did("turning the frame", s.change([(turned, [.transform(CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 400, ty: 100))])]))
