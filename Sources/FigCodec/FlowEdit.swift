@@ -94,7 +94,6 @@ extension Scene {
       else {
         ch["stackMode"] = try code("StackMode", m == 1 ? "HORIZONTAL" : "VERTICAL")
         if n.p.stack != nil, n.p.stack != 0 { ch.merge(try own([n.hugs(0), n.hugs(1)], m, n)) { $1 } } else { ch.merge(newest(n)) { $1 } }
-        if m == 2, n.p.flow?.wrap == true { ch["stackWrap"] = copy ? try code("StackWrap", "NO_WRAP") : nil as Data? }     // only what goes across wraps
         if n.isGrid { for k in Self.gridFields { ch[k] = .some(nil) }; ch["stackSpacing"] = number(m == 1 ? n.gridGaps.column : n.gridGaps.row) } }
     case .gap(let v): ch["stackSpacing"] = number(v)
     case .crossGap(let v): ch["stackCounterSpacing"] = number(max(0, v))
