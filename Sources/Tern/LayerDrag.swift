@@ -78,7 +78,7 @@ final class LayerDrag {
     func add(_ i: Int) { guard let k = node(i), !l.contains(where: { $0 === k }), !locks || k.isLoose else { return }; l.append(k); if let w = list.rowView(atRow: i, makeIfNecessary: false) as? LayerRow { if locks { w.locked = on } else { w.forced = !on } } }
     add(r); while let q = list.window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) { let i = list.row(at: NSPoint(x: 10, y: list.convert(q.locationInWindow, from: nil).y)); if i >= 0 { add(i) }; if q.type == .leftMouseUp { break } }
     editor.sweep(l, locks: locks, to: on); return true }
-  func menu(_ e: NSEvent) {
+  func menu(_ e: NSEvent) { editor.texting?.finish();
     let r = list.row(at: list.convert(e.locationInWindow, from: nil)); guard r >= 0, let n = node(r) else { return }
     if !list.selectedRowIndexes.contains(r) { list.selectRowIndexes([r], byExtendingSelection: false) }; if let m = editor.canvas.menuFor(n) { ContextMenu.show(m.entries(), at: e, in: list) } }
   private func endNaming() { naming?.removeFromSuperview(); naming = nil; if let n = named { NotificationCenter.default.removeObserver(n) }; named = nil }

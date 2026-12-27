@@ -50,7 +50,7 @@ final class TextEditing: NSView, NSTextInputClient {
   private func tell() { editor.textPanel?.typing(model, selection, node, mates.map { ($0.node, $0.model) }) }
   /// Ends the session and writes the text if it changed.
   func finish() {
-    guard !over else { return }; over = true; spelling?.stop(); card?.close(); marked = nil; blink?.invalidate(); inputContext?.discardMarkedText()
+    guard !over else { return }; over = true; editor.untyped(); spelling?.stop(); card?.close(); marked = nil; blink?.invalidate(); inputContext?.discardMarkedText()
     let e = editor, c = e.canvas; e.lastAlignment = model.alignH; e.texting = nil; Field.returnFocus = c; if window?.firstResponder === self || !(window?.firstResponder is NSText) { window?.makeFirstResponder(c) }
     live?.stop(); e.engine?.sync { e.engine?.painter.hiding = nil }; c.texting = false; needsDisplay = true
     // Of what was pasted and undone again nothing stays in the file.
@@ -116,7 +116,7 @@ final class TextEditing: NSView, NSTextInputClient {
   var drawn: CGSize { layout.size }
   /// The design around the text was laid out anew, so it may stand elsewhere.
   func settled() { guard !over else { return }; if let z = node?.p.size, editor.canvas.selection.count == 1 { editor.fields["Width"]?.value = Field.text(Double(z.width)); editor.fields["Height"]?.value = Field.text(Double(z.height)) }; needsDisplay = true; window?.invalidateCursorRects(for: self); inputContext?.invalidateCharacterCoordinates() }
-  private func arrange() { if let l = TextLayout(model.enlarged(by: node?.grown ?? 1)) { layout = l; live?.follow(l.size, from: size0) }; if model.used != ready { ready = model.used; Fonts.prepare(ready) } }
+  private func arrange() { if let l = TextLayout(model.enlarged(by: node?.grown ?? 1)) { layout = l; live?.follow(l.size, from: size0) }; if !over { editor.typed(model.text, node, was: first.text, in: parent) }; if model.used != ready { ready = model.used; Fonts.prepare(ready) } }
   private var ready: [TextStyle] = []
   private func put(_ s: String, in r: Range<Int>, _ kind: String) {
     note(kind); let id = model.ids.isEmpty ? 0 : !r.isEmpty ? model.ids[r.lowerBound] : model.ids[max(0, r.lowerBound - 1)], n = model.chars.count

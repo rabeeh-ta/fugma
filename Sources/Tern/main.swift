@@ -174,6 +174,8 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   let extra = NSStackView(), kind = label("", 11, UI.dim, .medium), edited = label("Edited", 11, UI.accent, .medium), count = label("", 11), search = Field(icon: "magnifyingglass", numeric: false, help: "Find a screen or section")
   var keepButton: Button?, pagePanel: PagePanel?, keysPanel: ShortcutPanel?, floorTall: NSLayoutConstraint?
   var aligns: NSView!, spaces: NSView!
+  /// The row of a new text while it is typed, see TypedRow. It is no layer yet.
+  var typedRow: Node?
   var found: [Node]? { didSet { if found == nil, hands.kind != nil { hands.kind = nil } } }
 
   override init() {
@@ -623,15 +625,16 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   // Layer list
   func kids(_ i: Any?) -> [Node] {
     if i == nil, let f = found { return f.reversed() }
-    guard let n = i as? Node ?? canvas.page else { return [] }; return n.ready ?? engine?.sync { n.children } ?? [] }
+    guard let n = i as? Node ?? canvas.page else { return [] }; return withTyped(n.ready ?? engine?.sync { n.children } ?? [], n) }
   func outlineView(_ o: NSOutlineView, numberOfChildrenOfItem i: Any?) -> Int { kids(i).count }
   func outlineView(_ o: NSOutlineView, child x: Int, ofItem i: Any?) -> Any { let k = kids(i); return k[k.count - 1 - x] }
-  func outlineView(_ o: NSOutlineView, isItemExpandable i: Any) -> Bool { (i as? Node)?.hasChildren ?? false }
+  func outlineView(_ o: NSOutlineView, isItemExpandable i: Any) -> Bool { guard let n = i as? Node else { return false }; return n.hasChildren || typedRow?.parent === n }
   func outlineView(_ o: NSOutlineView, viewFor c: NSTableColumn?, item: Any) -> NSView? {
     let n = item as! Node, id = NSUserInterfaceItemIdentifier("cell"), v = o.makeView(withIdentifier: id, owner: nil) as? NSTableCellView ?? { let v = NSTableCellView(); v.identifier = id; let t = label(""), i = NSImageView(), s = label("", 11, UI.dim); t.allowsExpansionToolTips = true; s.identifier = Weigher.id; s.setContentCompressionResistancePriority(.required, for: .horizontal); s.setContentHuggingPriority(.required, for: .horizontal); v.addSubview(t); v.addSubview(i); v.addSubview(s); v.textField = t; v.imageView = i
       for q in [t, i, s] as [NSView] { q.translatesAutoresizingMaskIntoConstraints = false; q.centerYAnchor.constraint(equalTo: v.centerYAnchor).isActive = true }
       NSLayoutConstraint.activate([i.leadingAnchor.constraint(equalTo: v.leadingAnchor), i.widthAnchor.constraint(equalToConstant: 16), i.heightAnchor.constraint(equalToConstant: 16), t.leadingAnchor.constraint(equalTo: i.trailingAnchor, constant: 7), s.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -52)])
       let rest = t.trailingAnchor.constraint(equalTo: s.leadingAnchor), m = ModeTag(); rest.isActive = true; v.addSubview(m); m.centerYAnchor.constraint(equalTo: v.centerYAnchor).isActive = true; m.stand(after: t, before: s, instead: rest); return v }()
+    if n === typedRow { let (icon, word) = Self.look(n), ink = Self.isComponent(n, engine) ? UI.part : Look.ink; Weigher.mark(v, ""); v.subviews.lazy.compactMap { $0 as? ModeTag }.first?.show([]); v.textField!.stringValue = n.p.name ?? ""; v.textField!.textColor = ink; v.imageView!.image = Self.icon(icon, word); v.imageView!.contentTintColor = ink; v.imageView!.alphaValue = 1; return v }
     let weight = weigher.text(n); Weigher.mark(v, weight.isEmpty && stays(n) ? "Fixed" : weight)
     modes.mark(v, n)
     let (icon, word) = Self.look(n), part = Self.isComponent(n, engine), ink = part ? UI.part : Look.ink
@@ -642,6 +645,7 @@ final class Editor: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NSOutli
   private static func icon(_ name: String, _ type: String?) -> NSImage? { let k = name + (type ?? ""); if let i = icons[k] { return i }; let i = LayerIcon.image(name).map { $0.copy() as! NSImage }; i?.accessibilityDescription = type; icons[k] = i; return i }
   func outlineView(_ o: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
     let n = item as! Node, id = NSUserInterfaceItemIdentifier("row"), r = o.makeView(withIdentifier: id, owner: nil) as? LayerRow ?? { let r = LayerRow(); r.identifier = id; return r }()
+    if n === typedRow { r.toggle = {}; r.forced = false; r.locked = false; r.lockable = false; r.isNew = false; return r }
     r.toggle = { [weak self] in self?.apply(n, .visible(n.p.visible == false)) }; r.forced = n.p.visible == false; r.locked = n.p.pinned == true; r.lockable = n.isLoose; r.isNew = isSuggested(n); return r
   }
   func outlineViewSelectionDidChange(_ o: Notification) { guard !quiet else { return }; let n = layers.item(atRow: layers.selectedRow) as? Node; canvas.select(layers.selectedRowIndexes.compactMap { layers.item(atRow: $0) as? Node }.filter { $0 !== n } + (n.map { [$0] } ?? [])); fill(n)

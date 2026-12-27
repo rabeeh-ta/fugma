@@ -309,6 +309,8 @@ public final class Node {
   /// A page can hold hundreds of thousands of layers. Letting go of them takes a moment, which nobody should have to wait for.
   deinit { tally?.add(-1); if p.type == "CANVAS", !built.isEmpty { Leftovers.drop(built) } }
   init(_ p: Props, _ i: Int) { self.p = p; index = i; isCopy = false; serial = Serial.next() }
+  /// Something with a name and a place in the list of layers that no record stands for yet.
+  static func unwritten(_ type: String, _ name: String, in p: Node) -> Node { var q = Props(); q.type = type; q.name = name; let n = Node(q, -1); n.parent = p; return n }
   public var clips: Bool { p.type != "CANVAS" && hasChildren && p.noClip != true && p.resizeToFit != true && p.type != "SECTION" && p.type != "BOOLEAN_OPERATION" }
   private var base: CGRect {
     let edge = max(32, (p.strokeWeight ?? 0) * (p.type == "LINE" || isWords ? 6 : 2))

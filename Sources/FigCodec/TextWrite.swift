@@ -236,7 +236,7 @@ extension Scene {
   func plainWords(_ s: String) throws -> Data { var m = TextModel(); m.replace(0..<0, with: s, style: 0); return try textData(m, Data([0]), TextModel()) }
   public func textModel(_ n: Node) throws -> TextModel { try textModel(worded(n)) }
   /// A layer named after its text: one line, single spaces.
-  static func name(_ s: String) -> String { let t = s.split(whereSeparator: \.isWhitespace).joined(separator: " "); return t.isEmpty ? "Text" : t }
+  public static func name(_ s: String) -> String { let t = s.split(whereSeparator: \.isWhitespace).joined(separator: " "); return t.isEmpty ? "Text" : t }
   func refresh(_ n: Node) throws { var p = try load(n.index); if let f = styled(p.fillStyle) { p.fills = f }; if let f = styled(p.strokeStyle) { p.strokes = f }; n.p = p; n.dirty() }
   /// Adds a text layer on top of `parent`.
   public func createText(_ m: TextModel, in parent: Node, at o: CGPoint) throws -> Node {

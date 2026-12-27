@@ -40,3 +40,7 @@ extension Scene {
   /// The first halves of all ids the file had when it was opened.
   public func idNumbers() -> Set<Int> { doc.used.all }
 }
+extension Scene {
+  /// A layer that is not in the file yet, for the list of layers.
+  public static func unwritten(_ type: String, _ name: String, in p: Node) -> Node { Node.unwritten(type, name, in: p) }
+}
