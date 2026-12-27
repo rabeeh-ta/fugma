@@ -75,7 +75,7 @@ extension Scene {
     else {
       let parts = l.map { $0.split(separator: "/").map { Self.plainName(String($0)) }.filter { !$0.isEmpty } }; var same = 0
       while let first = parts.first, first.count > same + 1, parts.allSatisfy({ $0.count > same + 1 && $0[same] == first[same] }) { same += 1 }
-      if same > 0 { set = parts[0][..<same].joined(separator: "/"); let n = parts.map { $0.count - same }.max()!; axes = (1...n).map { $0 == 1 ? "Variant" : "Property \($0)" }; rows = parts.map { p in (0..<n).map { same + $0 < p.count ? p[same + $0] : "Default" } } }
+      if same > 0 { set = parts[0][..<same].joined(separator: "/"); let n = parts.map { $0.count - same }.max()!; axes = (1...n).map { $0 == 1 && l.count > 1 ? "Variant" : "Property \($0)" }; rows = parts.map { p in (0..<n).map { same + $0 < p.count ? p[same + $0] : "Default" } } }
       else { set = l.first ?? ""; axes = ["Property 1"]; let alike = Set(l).count == 1; rows = l.enumerated().map { i, s in [alike || Self.plainName(s).isEmpty ? (i == 0 ? "Default" : "Variant\(i + 1)") : Self.plainName(s)] } } }
     // No two variants may be the same.
     var seen = Set<[String]>(); for i in rows.indices { let last = rows[i].count - 1, was = rows[i][last]; var n = 2; while !seen.insert(rows[i]).inserted { rows[i][last] = "\(was) \(n)"; n += 1 } }

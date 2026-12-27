@@ -84,3 +84,21 @@ final class PropertyPill: Control {
   static func row(_ name: String, _ word: String, menu: @escaping () -> [MenuEntry], detach: @escaping () -> Void) -> NSStackView {
     Group.row(PropertyPill(name, help: "Component property for \(word): \(name)", menu: menu), Button("", icon: "xmark", .ghost, help: "Detach property", run: detach)) }
 }
+
+/// The name of a property beside its value, with one variant selected. A press on it opens it for typing:
+/// "click on the property name in the Current variant section of the right sidebar and rename it" https://help.figma.com/hc/en-us/articles/39989625366423
+final class AxisName: Control {
+  let name: String; private let rename: (String) -> Void, words: NSTextField, typing = NameField()
+  init(_ name: String, _ rename: @escaping (String) -> Void) {
+    self.name = name; self.rename = rename; words = label(name, 12); super.init(frame: .zero)
+    words.lineBreakMode = .byTruncatingTail; words.setContentCompressionResistancePriority(.init(1), for: .horizontal); words.translatesAutoresizingMaskIntoConstraints = false; addSubview(words)
+    NSLayoutConstraint.activate([words.leadingAnchor.constraint(equalTo: leadingAnchor), words.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor), words.centerYAnchor.constraint(equalTo: centerYAnchor)])
+    toolTip = name; setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel(name); setAccessibilityHelp("Press to rename this property") }
+  required init?(coder: NSCoder) { nil }
+  override var acceptsFirstResponder: Bool { takesFocus }
+  override func draw(_ r: NSRect) { if hovering { UI.raised.setFill(); shape(0, UI.radius).fill() }; if focused { ring() } }
+  override func mouseDown(with e: NSEvent) { guard isEnabled else { return }; settle(); if press(in: bounds, { pressed = $0 }) { type() } }
+  override func keyDown(with e: NSEvent) { if [36, 76, 49].contains(e.keyCode), isEnabled { type() } else { super.keyDown(with: e) } }
+  override func accessibilityPerformPress() -> Bool { guard isEnabled else { return false }; type(); return true }
+  func type() { Tooltip.hide(); typing.begin(name, help: "Name of this property", in: self, bounds) { [weak self] t in guard let self, t != name else { return }; rename(t) } }
+}

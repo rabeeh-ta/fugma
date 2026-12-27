@@ -246,11 +246,12 @@ extension Scene {
   /// Turns layers into one vector. What was combined stays as it looks, but can't be taken apart any more.
   public func flatten(_ nodes: [Node]) throws -> (Step, Node) {
     let l = try shapes(nodes, 1), top = l.last!, p = top.parent!; if let o = obstacle(into: p) { throw o }; var made: Node!
-    if l.count == 1, top.p.type == "VECTOR" { throw Refusal(message: "This is a single vector already") }; if l.contains(where: isRough) { throw Refusal.rough }
+    let turn = top.p.transform ?? .identity, turned = abs(turn.a - 1) + abs(turn.b) + abs(turn.c) + abs(turn.d - 1) > 1e-6; if l.count == 1, top.p.type == "VECTOR", !turned { throw Refusal(message: "This is a single vector already") }; if l.contains(where: isRough) { throw Refusal.rough }
     // Layers with other fills than the one on top keep theirs, for their regions: https://help.figma.com/hc/en-us/articles/32588834922391
     let parts = try l.flatMap { n -> [FilledPart] in let own = try filledParts(n, n.toPage); return own.count > 1 && own.allSatisfy { $0.fill.looks(like: own[0].fill) } ? [FilledPart(shape: try points(of: n), toPage: n.toPage, size: own[0].size, fill: own[0].fill)] : own }
     let s = try step { s in try fitted(p, s) {
-      let base = l.count == 1 ? top.p.transform ?? .identity : .identity, down = (l.count == 1 ? top.toPage : p.toPage).inverted(); var all = try points(of: top); all.net = Network(); all.table = []
+      // The turn goes into the points, so that the box fits the shape: https://help.figma.com/hc/en-us/articles/360040450133. A picture would turn back, so it keeps the turn.
+      let stays = l.count == 1 && (!turned || (top.p.fills ?? []).contains { $0.visible && $0.pictured }), base = stays ? turn : .identity, down = (stays ? top.toPage : p.toPage).inverted(); var all = try points(of: top); all.net = Network(); all.table = []
       let like = top.hasChildren && !top.isCombined || top.p.type == "INSTANCE" ? Self.first(top) ?? top : top; if like !== top { all.look = try points(of: like).look }
       let main = try fillData(merged(like)); var own: [(id: UInt32, fill: FillData, part: Int)] = []
       for (k, part) in parts.enumerated() { var q = part.shape; let shift = UInt32(all.table.map(\.id).max() ?? 0)

@@ -31,7 +31,7 @@ final class Thumbs {
 }
 
 /// Everything the library panel shows for one file. Kept with the file's tab.
-final class LibraryData { var components: [Library.Component] = [], library = Library(), thumbs: Thumbs?, large: Thumbs?, named = false, ready = false, revision = -1, uses: ComponentUses?, unused = Set<Int>(), counts: [Int: Int] = [:], notes: [Int: String] = [:], recent: [Int] = [], open = Set<String>(), begun = false }
+final class LibraryData { var components: [Library.Component] = [], library = Library(), thumbs: Thumbs?, large: Thumbs?, named = false, ready = false, revision = -1, uses: ComponentUses?, unused = Set<Int>(), counts: [Int: Int] = [:], grounds: [Int: NSColor] = [:], notes: [Int: String] = [:], recent: [Int] = [], open = Set<String>(), begun = false }
 
 /// Components, and the file's colours, text styles and variables. Click a component to read about it and try it, a value to copy it.
 final class LibraryView: NSView {
@@ -58,7 +58,6 @@ final class LibraryView: NSView {
   private enum Line { case head(String, String), folder(path: String, name: String, count: Int, deep: Int, open: Bool), part(Library.Component, String, Int), value(Library.Style, String) }
   private var lines: [Line] = [], query = ""; var editor: (() -> Editor?)?, unusedOnly = false; private var styleEnd = 0, gridEnd = 0
   private var opened: Set<String> { get { data?.open ?? [] } set { data?.open = newValue } }
-  private func count(_ c: Library.Component) -> String { data?.uses == nil ? "" : data!.counts[c.node].map { $0 == 1 ? "1 instance" : "\($0.formatted()) instances" } ?? "No instances" }
   private func unused(_ c: Library.Component) -> Bool { data?.unused.contains(c.node) == true }
   /// Keeps the last few components that were put on a page.
   func used(_ i: Int) { guard let d = data else { return }; d.recent.removeAll { $0 == i }; d.recent.insert(i, at: 0); d.recent = Array(d.recent.prefix(6)); show() }
@@ -100,7 +99,7 @@ final class LibraryView: NSView {
     case .head(let a, let b): return QuickRow(title: a, detail: b)
     case .folder(_, let n, let k, let deep, let open): return QuickRow(title: n, detail: "\(k)", icon: open ? "chevron.down" : "chevron.right", inset: CGFloat(deep) * 12)
     // In a folder it is plain where a component lives.
-    case .part(let c, let n, let deep): return QuickRow(title: n, detail: [c.variants > 0 ? "\(c.variants) variants" : deep > 0 && folders ? "" : c.place, count(c)].filter { !$0.isEmpty }.joined(separator: " · "), inset: asGrid ? 0 : CGFloat(max(deep - 1, 0)) * 12, words: w, picture: thumbs?.picture(c.picture), card: true)
+    case .part(let c, let n, let deep): return QuickRow(title: n, detail: c.variants > 0 ? "\(c.variants) variants" : deep > 0 && folders ? "" : c.place, inset: asGrid ? 0 : CGFloat(max(deep - 1, 0)) * 12, words: w, picture: thumbs?.picture(c.picture), card: true, ground: data?.grounds[c.node])
     case .value(let s, let name):
       var q = QuickRow(title: name, detail: words(s.value), words: w)
       switch s.value { case .color(let c, let a): q.swatch = NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: a).seen(in: Desk.profile); case .gradient(let g): q.swatch = g.first.map { NSColor(srgbRed: $0[0], green: $0[1], blue: $0[2], alpha: 1).seen(in: Desk.profile) }

@@ -105,8 +105,8 @@ extension Arranger {
   /// Where dragged layers would go: a place among the layers of a frame that arranges them, or by hand in another frame.
   struct Drop { let into: Node, at: Int; var by: CGPoint; let line: (CGPoint, CGPoint)?, free: Bool; var seated: Bool { line != nil } }
   /// Looks for the frame under the pointer. nil keeps the layers in the frames they are in.
-  func aim(_ p: CGPoint, _ moving: [Node], by d: CGPoint, free: Bool, keep: Bool, any: Bool) -> Drop? {
-    guard let g = canvas.engine, let page = canvas.page else { return nil }
-    return g.sync { g.scene.destination(p, moving, in: page, free: free, keep: keep, any: any) { k in
-      if let v = self.vetted[ObjectIdentifier(k)] { return v }; let v = g.scene.welcomes(moving, in: k); self.vetted[ObjectIdentifier(k)] = v; return v } }.map { Drop(into: $0.into, at: $0.at, by: d, line: $0.line, free: $0.free) } }
+  func aim(_ p: CGPoint, _ moving: [Node], by d: CGPoint, free: Bool, keep: Bool, any: Bool, copy: Bool) -> Drop? {
+    guard let g = canvas.engine, let page = canvas.page else { return nil }; if vettedCopies != copy { vettedCopies = copy; vetted = [:] }
+    return g.sync { g.scene.destination(p, moving, in: page, free: free, keep: keep, any: any, copy: copy) { k in
+      if let v = self.vetted[ObjectIdentifier(k)] { return v }; let v = g.scene.welcomes(moving, in: k, copy: copy); self.vetted[ObjectIdentifier(k)] = v; return v } }.map { Drop(into: $0.into, at: $0.at, by: d, line: $0.line, free: $0.free) } }
 }

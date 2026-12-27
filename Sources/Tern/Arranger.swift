@@ -28,7 +28,7 @@ final class Arranger {
   private var own: OwnSnaps?
   private var snapper: Snapper?, drop: Drop?, moved: [Node] = []
   /// The frame whose layers the moving ones line up with, and which frames were asked whether they take them.
-  private weak var beside: Node?; var vetted: [ObjectIdentifier: Bool] = [:]
+  private weak var beside: Node?; var vetted: [ObjectIdentifier: Bool] = [:], vettedCopies = false
   /// The pointer during a drag, for keys that change what happens without moving it.
   private var last: CGPoint?
   var onDrop: (Drop, Bool) -> Void = { _, _ in }
@@ -140,7 +140,7 @@ final class Arranger {
     case .move:
       var r = base.offsetBy(dx: dx, dy: dy); let lock = shift ? abs(dx) >= abs(dy) : nil as Bool?
       if lock == true { r.origin.y = base.minY } else if lock == false { r.origin.x = base.minX }
-      drop = aim(p, moved, by: CGPoint(x: dx, y: dy), free: free, keep: canvas.space || keeps(), any: keys.contains(.command)); show(drop); line(up: drop)
+      drop = aim(p, moved, by: CGPoint(x: dx, y: dy), free: free, keep: canvas.space || keeps(), any: keys.contains(.command), copy: keys.contains(.option)); show(drop); line(up: drop)
       if drop?.seated != true, !free, let s = snapper { let (q, g) = s.move(r, from: base, reach: reach, across: lock != false, down: lock != true, whole: landsWhole); r = q; show(g) } else { show([]) }
       let by = CGPoint(x: r.minX - base.minX, y: r.minY - base.minY); drop?.by = by; canvas.ghost = r; onCarry(by, drop?.into)
       // Cut off by the frame they would go into, but not while a line shows their place in auto layout.

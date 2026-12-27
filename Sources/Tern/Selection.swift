@@ -146,7 +146,10 @@ extension Editor {
   /// Shows a layer's new name and state in its row. Only an instance can also have got other layers inside.
   func refresh(_ n: Node, _ r: Int) {
     if n.p.type == "INSTANCE" { layers.reloadItem(n, reloadChildren: layers.isItemExpanded(n)); return }
-    if layers.view(atColumn: 0, row: r, makeIfNecessary: false) != nil { layers.reloadData(forRowIndexes: [r], columnIndexes: [0]) }
+    func tint() -> NSColor? { (layers.view(atColumn: 0, row: r, makeIfNecessary: false) as? NSTableCellView)?.imageView?.contentTintColor }
+    if let was = tint() { layers.reloadData(forRowIndexes: [r], columnIndexes: [0])
+      // A frame that became a component, or stopped being one, colors everything in it.
+      if let now = tint(), now != was, layers.isItemExpanded(n) { let deep = layers.level(forRow: r); var k = r + 1; while k < layers.numberOfRows, layers.level(forRow: k) > deep, k < r + 400 { k += 1 }; if k > r + 1 { layers.reloadData(forRowIndexes: IndexSet(r + 1..<k), columnIndexes: [0]) } } }
     (layers.rowView(atRow: r, makeIfNecessary: false) as? LayerRow).map { $0.forced = n.p.visible == false; $0.locked = n.p.pinned == true }
   }
 

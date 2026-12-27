@@ -145,7 +145,9 @@ final class Inspector {
     e.seekTwins(l)
     menu("ellipsis", "More actions") { [weak n] in n.map { e.menu($0).entries() } ?? [] } }
   /// A button of the head that only comes once more is known about the layer, before the one for everything else.
-  func addAct(_ b: Button) { if let i = b.identifier { acts.arrangedSubviews.filter { $0.identifier == i }.forEach { $0.removeFromSuperview() } }; acts.insertArrangedSubview(b, at: max(acts.arrangedSubviews.count - 1, 0)) }
+  func addAct(_ b: Button) { if let i = b.identifier { acts.arrangedSubviews.filter { $0.identifier == i }.forEach { $0.removeFromSuperview() } }; 
+    // Which of the two is known first differs, their places don't.
+    let end = max(acts.arrangedSubviews.count - 1, 0), twin = b.identifier?.rawValue == "multiedit" ? acts.arrangedSubviews.firstIndex { $0.identifier?.rawValue == "matching" } : nil; acts.insertArrangedSubview(b, at: twin ?? end) }
   /// What can be reset in a copy.
   func resets(_ m: @escaping () -> [MenuEntry]) { weak var b: Button?; let v = Button("", icon: "arrow.uturn.backward", .ghost, help: "Reset changes") { if let b { MenuList.show(m(), from: b.bounds, in: b) } }; b = v; v.identifier = .init("reset"); addAct(v) }
   /// Lets a component property decide whether a layer shows, what it says or which component it is. Where one does, its name stands in the section of that setting, and otherwise there is a button to apply one.

@@ -93,6 +93,7 @@ final class Helpers: NSObject, NSMenuItemValidation {
     if editor.picked.isEmpty, !editor.pages.chosen.isEmpty { editor.renamePages(editor.pages.chosen.sorted()); return }
     guard open, let g = editor.engine, !editor.picked.isEmpty else { NSSound.beep(); return }; Popup.current?.close(); editor.endTrial()
     let l = g.sync { g.scene.listed(editor.picked.filter(g.scene.canRename)) }; guard !l.isEmpty else { editor.say(Refusal("These layers can't have other names")); return }
+    if editor.picked.count == 1, (editor.browser.mode.index ?? 0) != 0 { editor.browser.look(0); editor.root?.layoutSubtreeIfNeeded() }     // the name is typed in the list of layers
     if editor.picked.count == 1, let n = editor.picked.first, editor.layers.drags?.rename(n) == true { return }
     show(RenamePanel(editor, l)) }
   /// Puts the window for new names in the middle of the canvas.

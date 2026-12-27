@@ -100,7 +100,7 @@ extension Editor {
         open(r, key) { [weak self] in self?.axisSheet(n, a.name) ?? [] }; ways.append(r); out.append(r)
       } else {
         let f = line(a.now, help: a.name) { [weak self] t in self?.act { g in (try g.scene.setValue(n, a.name, t), nil) } }
-        f.options = { a.values.map { v in MenuEntry(v, checked: v == a.now) { [weak self] in if v != a.now { self?.act { g in (try g.scene.setValue(n, a.name, v), nil) } } } } }; out.append(row([wide(caption(a.name), 84), f])) } }
+        f.options = { a.values.map { v in MenuEntry(v, checked: v == a.now) { [weak self] in if v != a.now { self?.act { g in (try g.scene.setValue(n, a.name, v), nil) } } } } }; out.append(row([wide(n.parent.map { k in g.sync { g.scene.isVariantSet(k) } } == true ? AxisName(a.name) { [weak self] t in self?.act { g in (try g.scene.renameAxis(n, a.name, to: t), nil) } } : caption(a.name), 84), f])) } }
     for p in props {
       let now: String; switch p.value { case .bool(let b): now = b ? "True" : "False"; case .text(let s): now = s; case .component(let i): now = g.sync { g.scene.componentName(i) }; case nil: now = p.kind == .slot ? "" : "Missing" }
       let key = "slot \(Scene.name(p.id))", r = PropertyRow(p.name, now, icon: [.text: "character", .bool: "switch.2", .component: "square.on.square.dashed", .slot: "square.dashed"][p.kind] ?? "diamond", edit: toggle(key), rename: { [weak self] t in self?.act { g in (try g.scene.renameProperty(n, p.id, to: t), nil) } },
@@ -117,7 +117,7 @@ extension Editor {
       if g.sync({ g.scene.canHaveSlots }) { l.append(MenuEntry("Slot", icon: "square.dashed", run: make(.slot))) }
       if g.sync({ !g.scene.nestedParts(n).isEmpty }) { l += [.header("Expose properties from"), MenuEntry("Nested instances", icon: "square.on.square") { [weak self] in DispatchQueue.main.async { guard let self, let a = self.asides["expose"] else { return }; SideWindow.toggle(a, self) } }] }
       MenuList.show(l, from: v.bounds, in: v) }; at.view = plus; offer(exposeAside(n, from: plus))
-    return Group("Properties", out, accessory: plus)
+    return Group(!set && !axes.isEmpty ? "Current variant" : "Properties", out, accessory: plus)     // the name of the section with one variant selected: 39989625366423
   }
   /// A button at each setting that a property of the component around the layer can decide.
   private func follows(_ n: Node, _ l: [(field: LinkField, now: GUID?)], _ g: Engine) {

@@ -42,7 +42,15 @@ extension Editor {
     if let p = placeChosen() { place(l, at: p.at, in: p.home, follows: true); return }
     let v = canvas.visiblePage, c = CGPoint(x: v.midX, y: v.midY); if let n = canvas.taker(c) { place(l, at: c, in: n, follows: true) } }
   /// Pictures copied elsewhere. False when there are none.
-  func pastePictures() -> Bool { let l = Outside.layers(on: Share.board); if l.isEmpty { return false }; placeInView(l); return true }
+  /// One picture on selected shapes takes the place of their fills. "Select specific fill layer to paste and replace with images or videos without overriding all fills" (Figma, 28 March 2023), and
+  /// "copying as PNGs and pasting them in the image placeholders": https://help.figma.com/hc/en-us/articles/31010075634967
+  func pastePictures() -> Bool {
+    let l = Outside.layers(on: Share.board); if l.isEmpty { return false }; let on = picked
+    guard l.count == 1, !l[0].isDrawing, !on.isEmpty, on.allSatisfy({ Canvas.shapes.contains($0.p.type ?? "") }), let g = engine else { placeInView(l); return true }; let page = canvas.page
+    DispatchQueue.global(qos: .userInitiated).async { let made = Result { try l[0].picture() }
+      DispatchQueue.main.async { guard self.engine === g, self.canvas.page === page else { return }
+        switch made { case .failure(let e): self.say(e as? Refusal ?? Refusal("That picture can't be opened")); case .success(let p): self.act { g in (try g.scene.fill(on, only: p, g.archive), on) } } } }
+    return true }
   /// The same with its top left corner on that of what is selected, in front of it or in its place: https://help.figma.com/hc/en-us/articles/4409078832791
   func pastePictures(over instead: Bool) -> Bool {
     let all = Outside.layers(on: Share.board), l = picked; guard !all.isEmpty, !l.isEmpty, let g = engine else { return false }; let page = canvas.page
@@ -62,7 +70,7 @@ extension Editor {
 /// Files dropped on the canvas. One picture let go over a shape fills it; anywhere else, or with Option held, pictures become layers of their own. An SVG always does.
 extension Canvas {
   private var editor: Editor? { pane }
-  private static let shapes: Set<String> = ["ROUNDED_RECTANGLE", "RECTANGLE", "ELLIPSE", "VECTOR", "STAR", "REGULAR_POLYGON", "BOOLEAN_OPERATION"]
+  static let shapes: Set<String> = ["ROUNDED_RECTANGLE", "RECTANGLE", "ELLIPSE", "VECTOR", "STAR", "REGULAR_POLYGON", "BOOLEAN_OPERATION"]
   func takeFiles() { registerForDraggedTypes(Outside.dragged) }
   private func page(_ s: NSDraggingInfo) -> CGPoint { let p = convert(s.draggingLocation, from: nil); return CGPoint(x: origin.x + p.x / zoom, y: origin.y + p.y / zoom) }
   /// The shape that would be filled.

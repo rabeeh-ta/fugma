@@ -8,6 +8,8 @@ struct QuickRow {
   var words: [String] = []
   /// Shown at the left on a light card. `card` keeps the space while the picture is on its way.
   var picture: CGImage?, card = false
+  /// What the card is filled with, instead of light gray.
+  var ground: NSColor?
   /// A small sign at the end of the row.
   var mark: String?
   /// Another color for the detail.
@@ -87,7 +89,7 @@ final class QuickList: NSView {
       var x: CGFloat = 16 + r.inset, right = q.width - 16
       if r.card {
         let s = q.height - 10, c = NSRect(x: 12 + r.inset, y: q.minY + 5, width: s, height: s), p = NSBezierPath(roundedRect: c, xRadius: 6, yRadius: 6)
-        UI.c(230, 230, 230).setFill(); p.fill()
+        (r.ground ?? UI.c(230, 230, 230)).setFill(); p.fill()
         paint(r.picture, in: c.insetBy(dx: 3, dy: 3))
         UI.popoverEdge.setStroke(); p.lineWidth = 1; p.stroke(); x = c.maxX + 10
       } else if let s = r.swatch {

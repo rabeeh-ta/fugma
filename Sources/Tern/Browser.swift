@@ -344,7 +344,9 @@ final class Browser: NSObject {
     guard d.revision != editor.revision else { return }; d.revision = editor.revision
     let (f, prep) = fileSearch(s, g)
     s.queue.async { prep(); let c = g.sync { g.scene.heads }.isEmpty ? [] : g.scene.components(f)
-      DispatchQueue.main.async { [weak self] in d.components = c; d.named = true; if self?.library.data === d { self?.library.show() } }     // no need to wait for the styles
+      // A component in a section stands on the color of the section: https://help.figma.com/hc/en-us/articles/31010075634967
+      let on = g.shared { _ in g.scene.grounds(c.map(\.node)) }.mapValues { NSColor(srgbRed: $0[0], green: $0[1], blue: $0[2], alpha: 1).seen(in: Desk.profile) }
+      DispatchQueue.main.async { [weak self] in d.components = c; d.grounds = on; d.named = true; if self?.library.data === d { self?.library.show() } }     // no need to wait for the styles
       // Searching looks at the descriptions too: https://help.figma.com/hc/en-us/articles/7938814091287
       var told: [Int: String] = [:]; for k in stride(from: 0, to: c.count, by: 500) { g.shared { _ in told.merge(g.scene.notes(c[k..<min(c.count, k + 500)].map(\.node))) { a, _ in a } } }; let notes = told; DispatchQueue.main.async { d.notes = notes }
       let u = g.scene.componentUses { f in g.shared { _ in f() } }; var n: [Int: Int] = [:], no = Set<Int>(); for k in stride(from: 0, to: c.count, by: 1000) { g.shared { _ in for x in c[k..<min(c.count, k + 1000)] { let v = g.scene.copies(of: x.node, u); if v > 0 { n[x.node] = v } else if g.scene.isUnused(x.node, u) { no.insert(x.node) } } } }; let (counts, spare) = (n, no); DispatchQueue.main.async { [weak self] in d.uses = u; d.counts = counts; d.unused = spare; if self?.library.data === d { self?.library.show() } }

@@ -145,6 +145,15 @@ extension Scene {
     out.direct.merge(sum.direct, uniquingKeysWith: +); out.named.formUnion(sum.named) }
   private func parts(of i: Int) -> [Int] { kind(i) == "SYMBOL" ? [i] : inside(i).filter { kind($0) == "SYMBOL" } }
   /// Copies of a component, or of all variants of a set.
+  /// The color of the section around each of these layers, by layer. One without a section, or in a section without a plain color, is left out.
+  public func grounds(_ l: [Int]) -> [Int: [CGFloat]] {
+    var known: [Int: [CGFloat]?] = [:], out: [Int: [CGFloat]] = [:]
+    for i in l { var k = byGUID[heads[i].parent], d = 0
+      while let q = k, d < 200, kind(q) != "SECTION" { k = byGUID[heads[q].parent]; d += 1 }; guard let q = k, kind(q) == "SECTION" else { continue }
+      if known[q] == nil { let raw = doc.bytes(q); known[q] = .some((try? raw.withUnsafeBytes { b -> [CGFloat]? in var r = Reader(b.bindMemory(to: UInt8.self).baseAddress!, count: b.count)
+        guard let p = try props(&r, raw).fills?.last(where: { $0.visible }), p.type == 0, p.opacity > 0.99 else { return nil }; return p.color }) ?? nil) }
+      if let c = known[q] ?? nil, c.count >= 3 { out[i] = c } }
+    return out }
   public func copies(of i: Int, _ u: ComponentUses) -> Int { parts(of: i).reduce(0) { $0 + (u.direct[guid(of: $1)] ?? 0) } }
   /// Whether nothing in the file shows this component or could be switched to it.
   public func isUnused(_ i: Int, _ u: ComponentUses) -> Bool { copies(of: i, u) == 0 && !parts(of: i).contains { u.named.contains(guid(of: $0)) } }
