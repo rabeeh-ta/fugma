@@ -244,14 +244,16 @@ extension Scene {
       note(list: made, s); let old = l.compactMap(\.parent); try put(l, in: made, at: 0, s); try refitGroups(old, s); try recombine(around: [made], s) } }
     return (s, made) }
   /// Turns layers into one vector. What was combined stays as it looks, but can't be taken apart any more.
-  public func flatten(_ nodes: [Node]) throws -> (Step, Node) {
+  public func flatten(_ nodes: [Node]) throws -> (Step, Node) { try flatten(nodes, upright: true) }
+  /// `upright`: one turned layer loses its turn. Without it the layer stays as it is, for tools that go on with its points.
+  func flatten(_ nodes: [Node], upright: Bool) throws -> (Step, Node) {
     let l = try shapes(nodes, 1), top = l.last!, p = top.parent!; if let o = obstacle(into: p) { throw o }; var made: Node!
-    let turn = top.p.transform ?? .identity, turned = abs(turn.a - 1) + abs(turn.b) + abs(turn.c) + abs(turn.d - 1) > 1e-6; if l.count == 1, top.p.type == "VECTOR", !turned { throw Refusal(message: "This is a single vector already") }; if l.contains(where: isRough) { throw Refusal.rough }
+    let turn = top.p.transform ?? .identity, turned = abs(turn.a - 1) + abs(turn.b) + abs(turn.c) + abs(turn.d - 1) > 1e-6; if l.count == 1, top.p.type == "VECTOR", !turned || !upright { throw Refusal(message: "This is a single vector already") }; if l.contains(where: isRough) { throw Refusal.rough }
     // Layers with other fills than the one on top keep theirs, for their regions: https://help.figma.com/hc/en-us/articles/32588834922391
     let parts = try l.flatMap { n -> [FilledPart] in let own = try filledParts(n, n.toPage); return own.count > 1 && own.allSatisfy { $0.fill.looks(like: own[0].fill) } ? [FilledPart(shape: try points(of: n), toPage: n.toPage, size: own[0].size, fill: own[0].fill)] : own }
     let s = try step { s in try fitted(p, s) {
       // The turn goes into the points, so that the box fits the shape: https://help.figma.com/hc/en-us/articles/360040450133. A picture would turn back, so it keeps the turn.
-      let stays = l.count == 1 && (!turned || (top.p.fills ?? []).contains { $0.visible && $0.pictured }), base = stays ? turn : .identity, down = (stays ? top.toPage : p.toPage).inverted(); var all = try points(of: top); all.net = Network(); all.table = []
+      let stays = l.count == 1 && (!turned || !upright || (top.p.fills ?? []).contains { $0.visible && $0.pictured }), base = stays ? turn : .identity, down = (stays ? top.toPage : p.toPage).inverted(); var all = try points(of: top); all.net = Network(); all.table = []
       let like = top.hasChildren && !top.isCombined || top.p.type == "INSTANCE" ? Self.first(top) ?? top : top; if like !== top { all.look = try points(of: like).look }
       let main = try fillData(merged(like)); var own: [(id: UInt32, fill: FillData, part: Int)] = []
       for (k, part) in parts.enumerated() { var q = part.shape; let shift = UInt32(all.table.map(\.id).max() ?? 0)
@@ -309,5 +311,5 @@ extension Scene {
     if n.p.type == "VECTOR" { return (try change([(n, [.shape(.points(q))])]), n) }; try offPath(n)
     // The vector sits close around what shows, which for a star is not where the star's own box begins.
     let o = Settled(try points(of: n)).origin; var x = q; if o != .zero { var m = q.shape; m.net.transform(CGAffineTransform(translationX: q.origin.x - o.x, y: q.origin.y - o.y)); x = Settled(m) }
-    var made: Node!; let s = try recorded { made = try flatten([n]).1; _ = try change([(made, [.shape(.points(x))])]) }; return (s, made) }
+    var made: Node!; let s = try recorded { made = try flatten([n], upright: false).1; _ = try change([(made, [.shape(.points(x))])]) }; return (s, made) }
 }

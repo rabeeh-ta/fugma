@@ -59,6 +59,13 @@ final class PartPane: NSView, NSTextFieldDelegate {
   func search(_ s: String) { input.stringValue = s; fill() }
 }
 
+/// The same list in a small window of its own, on the canvas or under a button.
+final class PartBox: NSView {
+  override var isFlipped: Bool { true }
+  init(_ p: PartPane) { super.init(frame: NSRect(x: 0, y: 0, width: p.frame.width, height: p.frame.height + 10)); p.setFrameOrigin(NSPoint(x: 0, y: 10)); addSubview(p) }
+  required init?(coder: NSCoder) { nil }
+}
+
 /// The name of the component an instance shows, at the top of its group. A press opens the Instance menu.
 /// "Figma will display the name of the component in the right sidebar. Click the name of the component to open the Instance menu."
 final class PartName: Control {

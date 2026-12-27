@@ -26,6 +26,8 @@ extension Scene {
     let home = listHome(n), up = defs(n).first { $0.id == id }?.up ?? id
     guard let d = ((try? fields(home, ["componentPropDefs"]))?["componentPropDefs"] as? [[String: Any]])?.first(where: { ($0["id"] as? String).flatMap(Self.guid) == up }), let l = (d["preferredValues"] as? [String: Any])?["instanceSwapValues"] as? [[String: Any]], !l.isEmpty else { return [] }
     let keys = l.compactMap { $0["key"] as? String }, all = partKeys(Set(keys)); return keys.compactMap { all[$0] } }
+  /// A component that no page of the file shows, as one of a list.
+  public func alone(_ i: Int) -> Library.Component { .init(node: i, name: title(i), page: -1, place: "", variants: kind(i) == "SYMBOL" ? 0 : inside(i).filter { kind($0) == "SYMBOL" }.count, picture: standard(i)) }
   func partKeys(_ want: Set<String>) -> [String: Int] {
     var out: [String: Int] = [:]
     for i in 0..<total() where out.count < want.count && !isGone(i) { let k = kind(i); guard k == "SYMBOL" || k == "FRAME" else { continue }

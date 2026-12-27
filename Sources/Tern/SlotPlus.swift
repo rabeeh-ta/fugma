@@ -6,7 +6,7 @@ import FigCodec
 final class SlotPlus {
   private unowned let editor: Editor; private var canvas: Canvas { editor.canvas }
   /// The slot that has the sign now.
-  private(set) var slot: Node?; private(set) lazy var sign = SlotSign { [weak self] in self?.offer() }; private weak var list: MenuList?
+  private(set) var slot: Node?; private(set) lazy var sign = SlotSign { [weak self] in self?.offer() }; private weak var list: NSView?
   init(_ e: Editor) { editor = e
     let seen = canvas.onAim, was = canvas.onOverlay; canvas.onAim = { [weak self] in seen($0); self?.look($0) }; canvas.onOverlay = { [weak self] in was(); self?.place() } }
   private var usable: Bool { canvas.shape == nil && !canvas.hand && !canvas.space && !canvas.inspecting && !canvas.texting && !canvas.pointing && !canvas.arranger.isDragging && !canvas.arranger.scaling && canvas.only == nil }

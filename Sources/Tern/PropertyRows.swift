@@ -95,6 +95,7 @@ final class AxisName: Control {
     NSLayoutConstraint.activate([words.leadingAnchor.constraint(equalTo: leadingAnchor), words.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor), words.centerYAnchor.constraint(equalTo: centerYAnchor)])
     toolTip = name; setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel(name); setAccessibilityHelp("Press to rename this property") }
   required init?(coder: NSCoder) { nil }
+  override func hitTest(_ p: NSPoint) -> NSView? { let v = super.hitTest(p); return v === words ? self : v }
   override var acceptsFirstResponder: Bool { takesFocus }
   override func draw(_ r: NSRect) { if hovering { UI.raised.setFill(); shape(0, UI.radius).fill() }; if focused { ring() } }
   override func mouseDown(with e: NSEvent) { guard isEnabled else { return }; settle(); if press(in: bounds, { pressed = $0 }) { type() } }

@@ -25,13 +25,14 @@ extension Editor {
     var b: Button!; b = Button("Add instances", icon: "plus", .secondary, help: "Put an instance in this slot") { [weak self] in self?.offerInstances(for: n, from: b.bounds, in: b) { _ in } }
     return b }
   /// The list opens under `b`. `then` hears when it is open, and with nil when it has closed.
-  func offerInstances(for n: Node, from r: NSRect, in b: NSView, _ then: @escaping (MenuList?) -> Void) {
+  /// "A popup will appear with a list of components and libraries. If there are any preferred instances defined on the slot, the filter is set to Preferred by default." https://help.figma.com/hc/en-us/articles/39745565646871
+  func offerInstances(for n: Node, from r: NSRect, in b: NSView, _ then: @escaping (NSView?) -> Void) {
       guard let g = engine else { return }; let at = g.sync { g.scene.slotSource(n) }
       browser.parts(for: at) { [weak self, weak b] l, first in guard let self, let b, b.window != nil, engine === g else { return }
         guard !l.isEmpty else { say(Refusal("There are no components in this file yet")); return }
-        func one(_ c: Library.Component) -> MenuEntry { MenuEntry(c.name) { [weak self] in self?.put(c.variants > 0 ? c.picture : c.node, into: n) } }
-        let few = first.compactMap { i -> MenuEntry? in if let c = l.first(where: { $0.node == i }) { return one(c) }; let name = g.sync { g.scene.title(i) }; return MenuEntry(name) { [weak self] in self?.put(i, into: n) } }
-        then(MenuList.show(few.isEmpty ? l.map(one) : [.header("Preferred")] + few + [.header("All components")] + l.map(one), from: r, in: b, search: true) { then(nil) }) } }
+        let pane = PartPane(self, now: nil, first: ("Preferred", first)) { [weak self] to in guard let self, engine === g else { return }; Popup.current?.close(); let c = l.first { $0.node == to }; put(c.map { $0.variants > 0 ? $0.picture : $0.node } ?? to, into: n) }
+        let box = PartBox(pane); let gone = first.filter { i in !l.contains { $0.node == i } }, l = l + g.sync { gone.map(g.scene.alone) }; pane.show(l, pages: g.sync { g.scene.pages.map(g.scene.title) }, few: first); guard Popup.show(box, from: r, in: b, onClose: { then(nil) }) != nil else { return }
+        then(box); DispatchQueue.main.async { [weak pane] in pane?.window?.makeKey(); pane?.type() } } }
   /// The slot stays selected, so that more can follow.
   private func put(_ c: Int, into n: Node) { act(on: n.children) { g in (try g.scene.fillSlot(n, with: c).0, [n]) } }
 
