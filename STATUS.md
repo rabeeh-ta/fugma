@@ -1,6 +1,6 @@
 # Fugma: where everything stands
 
-**Updated 27 December 2026.** Start here. This is the one file that is kept current; `PROGRESS.md`, `BACKLOG.md`, `HANDTEST.md` and `GOALS.md` are older notes. Rules, build and tests are in [CLAUDE.md](CLAUDE.md), the details of each area in [handover/](handover/).
+**Updated 28 December 2026.** Start here. This is the one file that is kept current; `PROGRESS.md`, `BACKLOG.md`, `HANDTEST.md` and `GOALS.md` are older notes. Rules, build and tests are in [CLAUDE.md](CLAUDE.md), the details of each area in [handover/](handover/).
 
 **Goal:** a designer who has used Figma for years opens Fugma and works at once, only much faster.
 
@@ -285,11 +285,9 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Version | State |
 |---|---|
 | 0.3 | Public on GitHub: scroll wheel hand mode, updates inside the app, one signature for all versions |
-| `main` | Everything below. **Not released.** The version number in `build-app.sh` still says 0.3 |
+| 0.4 | Everything below. The version, the notes and the website are ready; it is out once the tag `v0.4` is pushed and GitHub has published it. The code needed simpler steps in long expressions to compile with Swift 6.1, which GitHub has too. By hand on 28 December: new design, frame, shape, text, moving, undo, redo, zoom menu, Save. Save, quit and reopen with the driver: the same layers |
 
-**Worth releasing soon:** 0.2 and 0.3 write a wrong checksum into the small `meta.json` inside saved files. Fugma opens them and repairs them at the next save. Whether Figma refuses them was never tested. The fix is in `main`. The owner decides about a release.
-
-With the next release, change the website too: `docs/index.html` still says that noise, glass and gradual blur aren't there yet. True for 0.3, no longer true for `main`.
+**Fixed with 0.4:** 0.2 and 0.3 write a wrong checksum into the small `meta.json` inside saved files. Fugma opens them and repairs them at the next save. Whether Figma refuses them was never tested.
 
 ## Done since 0.3
 
