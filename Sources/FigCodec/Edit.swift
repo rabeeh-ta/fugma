@@ -226,4 +226,9 @@ extension Scene {
 extension Scene {
   /// A layer's box on its parent, without building its contents.
   public func frame(_ i: Int) throws -> CGRect { let p = try load(i); return p.visible == false ? .null : CGRect(origin: .zero, size: p.size ?? .zero).applying(p.transform ?? .identity) }
+  /// Where on the page the last of these layers is. They go from the outermost one in, and none of them has to be built.
+  public func frame(along way: [Int]) throws -> CGRect {
+    guard let last = way.last else { return .null }; let own = CGRect(origin: .zero, size: try load(last).size ?? .zero); var t = CGAffineTransform.identity
+    for i in way.reversed() { t = t.concatenating(try load(i).transform ?? .identity) }
+    return own.applying(t) }
 }

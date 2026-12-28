@@ -124,7 +124,7 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Keyboard shortcuts | A panel along the bottom with a tab for each kind. It stays open while working, and shortcuts used already light up (those with the mouse don't yet) |
 | Keyboard layout | The 15 layouts of Figma, or Auto, which follows the Mac. Signs go by the table of Figma's help page, letters by letter, numbers by place. The tables there stand under the wrong headings, one place off; each was matched with the keyboard that has its signs. Pointing at a layout shows its keys |
 | Several texts | Return or "Multi-edit text" in the head of the panel: all selected texts take the words typed, each in its own look. One undo |
-| Links in text | The address shows at the pointer, a click opens it (a question first), a small card while typing. Links to a layer go there |
+| Links in text | The address shows at the pointer, a click opens it (a question first), a small card while typing. Links to a layer go there and zoom in on it |
 | Missing fonts | One window for the whole file: every missing font with how many layers use it, a replacement for each, text styles changed too |
 | Limits | Red lines where a minimum or maximum width or height holds a layer back. The frames around a text grow while typing |
 | Shape handles | Corner radius on the shape itself, ⌥ for one corner; count, ratio and radius of stars and polygons; arcs with their values beside the pointer |
@@ -285,7 +285,8 @@ On this branch, **not merged**. First only the look and the places changed; sinc
 | Version | State |
 |---|---|
 | 0.3 | Public on GitHub: scroll wheel hand mode, updates inside the app, one signature for all versions |
-| 0.4 | Everything below. The version, the notes and the website are ready; it is out once the tag `v0.4` is pushed and GitHub has published it. The code needed simpler steps in long expressions to compile with Swift 6.1, which GitHub has too. By hand on 28 December: new design, frame, shape, text, moving, undo, redo, zoom menu, Save. Save, quit and reopen with the driver: the same layers |
+| 0.4 | Everything below. Public on GitHub since 28 December. The code needed simpler steps in long expressions to compile with Swift 6.1, which GitHub has too. By hand on 28 December: new design, frame, shape, text, moving, undo, redo, zoom menu, Save. Save, quit and reopen with the driver: the same layers |
+| 0.4.1 | A link to a layer (`fugma://`, or in a text) shows all of it, as large as fits up to 100%. Tried with the driver on a real design: file closed, file open and zoomed out, a small layer deep inside. Out once GitHub has published the tag `v0.4.1` |
 
 **Fixed with 0.4:** 0.2 and 0.3 write a wrong checksum into the small `meta.json` inside saved files. Fugma opens them and repairs them at the next save. Whether Figma refuses them was never tested.
 

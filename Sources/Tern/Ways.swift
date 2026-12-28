@@ -40,11 +40,11 @@ extension Editor {
     guard let id = l.layer, let e = Desk.front, let s = e.browser.session else { return }
     if l.focus { if s.engine != nil, e.engine === s.engine, e.complete { e.showFocus(id) } else { let was = s.then; s.then = { [weak e] in was?(); DispatchQueue.main.async { e?.showFocus(id) } } }; return }
     if s.engine != nil, e.engine === s.engine { e.land(id); if l.plays { e.play(from: id) } } else { s.linked = id; if l.plays { let was = s.then; s.then = { [weak e] in was?(); DispatchQueue.main.async { e?.play(from: id) } } } } }
-  /// Shows a layer by its id, on whatever page it is.
+  /// Shows a layer by its id, on whatever page it is, as large as fits. In Figma a link does the same.
   func land(_ id: GUID) {
     guard let g = engine else { return }; let way = g.sync { g.scene.position(id).flatMap(g.scene.climb) }
     guard let way else { say(Refusal("The layer this link was made for is gone")); return }; let path = Array(way.chain.reversed().dropFirst())
-    if path.isEmpty { if way.page != pageIndex { pages.index = way.page; changePage(way.page) } } else { open(page: way.page, g, path) } }
+    if path.isEmpty { if way.page != pageIndex { pages.index = way.page; changePage(way.page) } } else { open(page: way.page, g, path, close: true) } }
 }
 
 /// The button that narrows the list to one kind of layer.

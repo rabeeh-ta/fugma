@@ -109,6 +109,11 @@ public enum Sight {
     if !tiny, r.minX >= v.minX, r.minY >= v.minY, r.maxX <= v.maxX, r.maxY <= v.maxY { return nil }
     let z = max(tiny ? near : min(zoom, most), 0.003)
     return (CGPoint(x: r.midX - room.width / 2 / z, y: r.midY - room.height / 2 / z), z) }
+  /// All of it in the middle, as large as fits but never above its real size. nil when there is nothing to look at.
+  public static func whole(_ r: CGRect, room: CGSize) -> (origin: CGPoint, zoom: CGFloat)? {
+    guard !r.isNull, r.width > 0, r.height > 0, max(abs(r.minX), abs(r.minY), abs(r.maxX), abs(r.maxY)) < 1e11 else { return nil }
+    let z = min(max(min((room.width - 80) / r.width, (room.height - 80) / r.height), 0.003), 1)
+    return (CGPoint(x: r.midX - room.width / 2 / z, y: r.midY - room.height / 2 / z), z) }
   /// Whether there is room for the name above a screen, all in points on the display. A name that fits whole needs less than one that is cut.
   public static func named(width: CGFloat, height: CGFloat, name: CGFloat) -> Bool { height >= 16 && (width >= 40 || width >= 20 && name <= width) }
 }

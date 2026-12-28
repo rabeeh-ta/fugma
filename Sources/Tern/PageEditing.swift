@@ -75,11 +75,12 @@ extension Editor {
     if let i = here.flatMap(g.scene.pages.firstIndex(of:)) { pageIndex = i; s.pageIndex = i; pages.index = i }
     browser.pagesChanged()
   }
-  func open(page i: Int, _ g: Engine, _ path: [Int]?) {
+  func open(page i: Int, _ g: Engine, _ path: [Int]?, close: Bool = false) {
     guard let ses = browser.session else { return }; var view: LastView?
     if let path, let first = path.first { ses.goal = path; ses.goalFits = true
       // Go straight to the place, so its layers are read first.
-      if let r = try? g.sync({ try g.scene.frame(first) }), !r.isNull, r.width > 0, r.height > 0 { let c = canvas.bounds, z = min(max(min((c.width - 80) / r.width, (c.height - 80) / r.height), 0.003), 1); view = LastView(page: i, x: r.midX - c.width / 2 / z, y: r.midY - c.height / 2 / z, zoom: z) } }
+      let r = try? g.sync { close ? try g.scene.frame(along: path) : try g.scene.frame(first) }
+      if let r, let v = Sight.whole(r, room: canvas.bounds.size) { view = LastView(page: i, x: v.origin.x, y: v.origin.y, zoom: v.zoom) } }
     pages.index = i; changePage(i, view)
   }
   private func refresh(_ s: Step, _ g: Engine, _ at: Int, _ onlyPage: Bool) {

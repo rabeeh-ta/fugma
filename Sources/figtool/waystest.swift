@@ -40,6 +40,9 @@ func waysTest(_ u: URL, _ v: URL, _ check: (String, Bool) -> Void) throws {
   check("a small icon near its real size stays", Sight.of(r(150, 150, 16, 16), from: o, zoom: 0.8, room: room) == nil)
   check("a line without height", Sight.of(r(5000, 5, 40, 0), from: o, zoom: 1, room: room)?.zoom == 1)
   check("a narrow screen keeps a name that fits", Sight.named(width: 59, height: 40, name: 45) && Sight.named(width: 30, height: 20, name: 28)); check("cut names need more", Sight.named(width: 59, height: 40, name: 200) && !Sight.named(width: 30, height: 40, name: 200)); check("none on tiny ones", !Sight.named(width: 400, height: 9, name: 20) && !Sight.named(width: 12, height: 40, name: 10))
+  if let v = Sight.whole(r(1000, 2000, 1440, 1656), room: CGSize(width: 800, height: 908)) { check("a link shows all of a screen", v.zoom == 0.5 && v.origin == CGPoint(x: 1720 - 800, y: 2828 - 908)) } else { check("a link shows all of a screen", false) }
+  let spot = try s.frame(along: [f.index, a.index]), none = try s.frame(along: []); check("where a layer in a frame is, without building it", near(spot, a.pageFrame) && none.isNull)
+  check("a small layer at its real size", Sight.whole(r(0, 0, 20, 20), room: room)?.zoom == 1); check("nothing to look at", Sight.whole(.null, room: room) == nil && Sight.whole(r(0, 0, 40, 0), room: room) == nil)
 
   // Links
   let id = s.guid(of: a.index), link = LayerLink(file: "/Users/me/My designs/A & B #1?.fig", layer: id); check("a link says the same when read", link.url.flatMap(LayerLink.init) == link); check("without a layer", LayerLink(URL(string: "fugma://open?file=/a.fig")!) == LayerLink(file: "/a.fig", layer: nil))
